@@ -7,7 +7,7 @@
  *
  *   npm run build && npx next start -p 3100        # in one terminal
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i e f g, then z
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l e f g, then z
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -144,6 +144,28 @@ async function signIn(b, email, password) {
   if (!r1.path.startsWith("/login/code")) return { step: "password", r: r1 };
   const r2 = await b.submit("/login/code", 'name="code"', { code: codeOf(await lastEmail(email, "signin_code")) });
   return { step: "code", r: r2 };
+}
+
+/** What the customer and inquiry phases share: a signed-in admin, today's date in Sydney, and the test records made so far. */
+async function crm() {
+  const admin = new Browser("admin");
+  if ((await admin.get("/")).path !== "/") await signIn(admin, ADMIN, state.adminPw);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const plus = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const mine = () => col("customers").find({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] }).sort({ createdAt: 1 }).toArray();
+  const theirs = async () => col("inquiries").find({ customerId: { $in: (await mine()).map((c) => c._id) } }).sort({ createdAt: 1 }).toArray();
+  const trip = { source: "whatsapp", kind: "ideas", tripType: "holiday", flights: "unsure", budgetPer: "total" };
+  const add = (fields) => admin.submit("/inquiries/new", 'name="destinations"', { ...trip, ...fields });
+  // The text of one list on the Follow-ups page, found by its heading.
+  const section = (page, title) => {
+    const part = page.html.split("<section").slice(1).map((x) => x.split("</section>")[0]).find((x) => textOf(x.slice(0, x.indexOf("</h2>"))).includes(title));
+    return part ? textOf(part) : "";
+  };
+  const [asha] = await mine();
+  const [inq1] = await theirs();
+  const inquiry = () => col("inquiries").findOne({ _id: inq1._id });
+  const customer = () => col("customers").findOne({ _id: asha._id });
+  return { admin, today, plus, mine, theirs, trip, add, section, asha, inq1, inquiry, customer, page1: `/inquiries/${inq1?._id}`, cPage: `/customers/${asha?._id}` };
 }
 
 const PHASES = {
@@ -298,14 +320,7 @@ const PHASES = {
     for (const p of ["/inquiries", "/customers", "/inquiries/new"]) closed.push((await anon.get(p)).path);
     check("not signed in: Inquiries, Customers and the add form send you to the sign-in page", closed.every((p) => p === "/login"), closed.join(" "));
 
-    const admin = new Browser("admin");
-    if ((await admin.get("/")).path !== "/") await signIn(admin, ADMIN, state.adminPw);
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    const plus = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-    const mine = () => col("customers").find({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] }).sort({ createdAt: 1 }).toArray();
-    const theirs = async () => col("inquiries").find({ customerId: { $in: (await mine()).map((c) => c._id) } }).sort({ createdAt: 1 }).toArray();
-    const trip = { source: "whatsapp", kind: "ideas", tripType: "holiday", flights: "unsure", budgetPer: "total" };
-    const add = (fields) => admin.submit("/inquiries/new", 'name="destinations"', { ...trip, ...fields });
+    const { admin, plus, mine, theirs, trip, add } = await crm();
 
     const home = await admin.get("/");
     check("Follow-ups is the home page, with links to Inquiries and Customers", home.text.includes("Follow-ups") && home.html.includes('href="/inquiries"') && home.html.includes('href="/customers"'), home.text.slice(0, 200));
@@ -346,7 +361,11 @@ const PHASES = {
     check("choosing 'a different person' makes a second customer with the same phone", (await mine()).length === 2 && (await theirs()).length === 3);
     const forAsha = await admin.submit(`/inquiries/new?customer=${asha._id}`, 'name="destinations"', { ...trip, destinations: "Singapore (test)", followUpOn: "" });
     check("an inquiry added from a customer's page goes to that customer, with no follow-up when the date is left empty", (await theirs()).filter((i) => i.customerId === asha._id).length === 3 && !(await theirs()).at(-1).followUpOn, forAsha.path);
+  },
 
+  // ------------------------------------------------------------ inquiry lists, search and stages
+  async j() {
+    const { admin, section, inq1, inquiry, page1 } = await crm();
     const list = await admin.get("/inquiries");
     check("Inquiries lists them, newest change first", list.text.includes("Kerala and Goa (test)") && list.text.indexOf("Singapore (test)") < list.text.indexOf("Kerala and Goa (test)"), list.text.slice(0, 300));
     const byPhone = await admin.get("/inquiries?q=0491+570+006");
@@ -356,73 +375,72 @@ const PHASES = {
     check("search finds an inquiry by phone, by place and by number, and says when nothing matches", byPhone.text.includes("Kerala and Goa (test)") && byPlace.text.includes("Kerala and Goa (test)") && !byPlace.text.includes("Bali (test)") && byNo.text.includes("Kerala and Goa (test)") && none.text.includes("Nothing matches"));
 
     // ---- stages
-    const page1 = `/inquiries/${inq1._id}`;
     const moved = await admin.submit(page1, 'name="stage"', { stage: "packages_sent" });
-    check("moving the stage is saved and written in the history", moved.text.includes("Stage changed.") && moved.text.includes("Stage: New → Packages sent.") && (await col("inquiries").findOne({ _id: inq1._id })).stage === "packages_sent", moved.text.slice(0, 200));
+    check("moving the stage is saved and written in the history", moved.text.includes("Stage changed.") && moved.text.includes("Stage: New → Packages sent.") && (await inquiry()).stage === "packages_sent", moved.text.slice(0, 200));
     const waiting = await admin.get("/");
-    // The text of one list on the Follow-ups page, found by its heading.
-    const section = (page, title) => {
-      const part = page.html.split("<section").slice(1).map((x) => x.split("</section>")[0]).find((x) => textOf(x.slice(0, x.indexOf("</h2>"))).includes(title));
-      return part ? textOf(part) : "";
-    };
     check("Follow-ups shows it under Waiting on customer", section(waiting, "Waiting on customer").includes("Kerala and Goa (test)"), waiting.text.slice(0, 300));
     const noReason = await admin.submit(page1, 'name="reason"', {});
-    check("marking as lost needs a reason", noReason.text.includes("Choose why it was lost.") && (await col("inquiries").findOne({ _id: inq1._id })).stage === "packages_sent", noReason.text.slice(0, 200));
+    check("marking as lost needs a reason", noReason.text.includes("Choose why it was lost.") && (await inquiry()).stage === "packages_sent", noReason.text.slice(0, 200));
     const lost = await admin.submit(page1, 'name="reason"', { reason: "price", note: "Wanted under 10k" });
-    const lostDoc = await col("inquiries").findOne({ _id: inq1._id });
+    const lostDoc = await inquiry();
     check("marking as lost records the reason and drops the follow-up", lost.text.includes("Marked as lost: Too expensive. Wanted under 10k") && lostDoc.stage === "lost" && lostDoc.lost.reason === "price" && !lostDoc.followUpOn && lost.text.includes("This inquiry is closed"), lost.text.slice(0, 300));
     const lostTab = await admin.get("/inquiries?tab=lost");
     const openTab = await admin.get("/inquiries");
     check("a lost inquiry moves from the Open list to the Lost list", lostTab.text.includes("Kerala and Goa (test)") && !openTab.text.includes("Kerala and Goa (test)"));
     const reopened = await admin.submit(page1, 'name="stage"', { stage: "new" });
-    const reDoc = await col("inquiries").findOne({ _id: inq1._id });
+    const reDoc = await inquiry();
     check("a lost inquiry can be reopened, which forgets the reason", reopened.text.includes("Reopened: Lost → New.") && reDoc.stage === "new" && !reDoc.lost, reopened.text.slice(0, 200));
+  },
 
-    // ---- follow-ups
+  // ------------------------------------------------------------ follow-up days, notes and edits
+  async k() {
+    const { admin, today, plus, trip, section, inq1, inquiry, page1 } = await crm();
     const undated = await admin.get("/");
     check("an inquiry that is your move with no follow-up day is listed as easy to forget", section(undated, "Your move, no follow-up date").includes("Kerala and Goa (test)"), undated.text.slice(0, 300));
     const past = await admin.submit(page1, 'name="on"', { on: plus(-1), note: "x" });
-    check("a follow-up day in the past is refused", past.text.includes("The follow-up date is in the past.") && !(await col("inquiries").findOne({ _id: inq1._id })).followUpOn, past.text.slice(0, 200));
+    check("a follow-up day in the past is refused", past.text.includes("The follow-up date is in the past.") && !(await inquiry()).followUpOn, past.text.slice(0, 200));
     const due = await admin.submit(page1, 'name="on"', { on: today, note: "Call Asha" });
-    check("a follow-up for today is saved and written in the history", due.text.includes("Follow-up saved.") && due.text.includes("Call Asha") && (await col("inquiries").findOne({ _id: inq1._id })).followUpOn === today, due.text.slice(0, 200));
+    check("a follow-up for today is saved and written in the history", due.text.includes("Follow-up saved.") && due.text.includes("Call Asha") && (await inquiry()).followUpOn === today, due.text.slice(0, 200));
     const dueHome = await admin.get("/");
     check("Follow-ups shows it under Due today", section(dueHome, "Due today").includes("Kerala and Goa (test)") && !section(dueHome, "Overdue").includes("Kerala and Goa (test)"), dueHome.text.slice(0, 300));
     await col("inquiries").updateOne({ _id: inq1._id }, { $set: { followUpOn: plus(-3) } }); // as if three days had passed
     const overdueHome = await admin.get("/");
     check("three days later it is under Overdue, saying so", section(overdueHome, "Overdue").includes("Kerala and Goa (test)") && section(overdueHome, "Overdue").includes("3 days overdue"), overdueHome.text.slice(0, 300));
     const cleared = await admin.submit(page1, 'name="on"', {}, "Clear");
-    check("the follow-up can be cleared", cleared.text.includes("Follow-up cleared.") && !(await col("inquiries").findOne({ _id: inq1._id })).followUpOn, cleared.text.slice(0, 200));
+    check("the follow-up can be cleared", cleared.text.includes("Follow-up cleared.") && !(await inquiry()).followUpOn, cleared.text.slice(0, 200));
 
     // ---- notes and edits
     const noted = await admin.submit(page1, 'name="text"', { text: "Called, left a message.\nWants to add Munnar." });
     const lastNote = (await col("activity").find({ inquiryId: inq1._id, kind: "note" }).toArray()).at(-1);
     check("a note is added to the history with who wrote it", noted.text.includes("Note added.") && noted.text.includes("Wants to add Munnar.") && lastNote?.byName === "Test Admin", noted.text.slice(0, 200));
     await admin.submit(`${page1}/edit`, 'name="destinations"', { ...trip, destinations: "Kerala and Goa (test)", dateFrom: "2027-01-12", dateTo: "2027-01-24", adults: "2", children: "1", budgetAmount: "", message: "Hi, we are thinking of Kerala in Jan.\nTwo adults and our daughter." });
-    const edited = await col("inquiries").findOne({ _id: inq1._id });
+    const edited = await inquiry();
     const editLog = (await col("activity").find({ inquiryId: inq1._id, kind: "edited" }).toArray()).at(-1);
     check("editing saves the changes, clears a field left empty, and the history names what changed", edited.dateFrom === "2027-01-12" && !("budget" in edited) && !("datesNote" in edited) && editLog?.text === "Details changed: dates, budget.", JSON.stringify({ edited, editLog }));
+  },
 
-    // ---- the customer's page and travellers
-    const cPage = `/customers/${asha._id}`;
+  // ------------------------------------------------------------ the customer's page, travellers, the customer list
+  async l() {
+    const { admin, today, trip, inquiry, customer, page1, cPage } = await crm();
     const cust = await admin.get(cPage);
     check("the customer's page lists their three inquiries", ["Kerala and Goa (test)", "Sri Lanka (test)", "Singapore (test)"].every((t) => cust.text.includes(t)) && !cust.text.includes("Bali (test)"), cust.text.slice(0, 300));
     const saved = await admin.submit(cPage, 'name="suburb"', { name: "Test Asha Example", phone: "+61 491 570 006", email: "test-asha@example.invalid", suburb: "Parramatta", notes: "Vegetarian." });
-    check("saving the customer's details works, and says the phone is shared", saved.text.includes("Saved. The same phone or email is also on Test Ravi Example.") && (await col("customers").findOne({ _id: asha._id })).suburb === "Parramatta", saved.text.slice(0, 200));
+    check("saving the customer's details works, and says the phone is shared", saved.text.includes("Saved. The same phone or email is also on Test Ravi Example.") && (await customer()).suburb === "Parramatta", saved.text.slice(0, 200));
     const badPhone = await admin.submit(cPage, 'name="suburb"', { name: "Test Asha Example", phone: "123", email: "test-asha@example.invalid" });
-    check("a bad phone number is refused on the customer's page", badPhone.text.includes("That phone number doesn't look right.") && (await col("customers").findOne({ _id: asha._id })).phoneKey === "61491570006", badPhone.text.slice(0, 200));
+    check("a bad phone number is refused on the customer's page", badPhone.text.includes("That phone number doesn't look right.") && (await customer()).phoneKey === "61491570006", badPhone.text.slice(0, 200));
     const noContact = await admin.submit(cPage, 'name="suburb"', { name: "Test Asha Example", phone: "", email: "" });
-    check("a customer must keep a phone or an email", noContact.text.includes("Keep a phone number or an email") && (await col("customers").findOne({ _id: asha._id })).phoneKey === "61491570006", noContact.text.slice(0, 200));
+    check("a customer must keep a phone or an email", noContact.text.includes("Keep a phone number or an email") && (await customer()).phoneKey === "61491570006", noContact.text.slice(0, 200));
     const added = await admin.submit(cPage, "Add traveller", { name: "Test Meera", relation: "Daughter", age: "8" });
-    const meera = (await col("customers").findOne({ _id: asha._id })).travellers[0];
+    const meera = (await customer()).travellers[0];
     check("a traveller is added with the day their age was given", added.text.includes("Test Meera added.") && meera?.age === 8 && meera?.ageNotedOn === today && meera?.relation === "Daughter", JSON.stringify(meera));
     await admin.submit(`${page1}/edit`, 'name="destinations"', { ...trip, destinations: "Kerala and Goa (test)", dateFrom: "2027-01-12", dateTo: "2027-01-24", adults: "2", children: "1", travellerIds: meera.id });
     const withMeera = await admin.get(page1);
-    check("a traveller picked on an inquiry shows on it", withMeera.text.includes("Test Meera (Daughter), 8") && (await col("inquiries").findOne({ _id: inq1._id })).travellerIds.join() === meera.id, withMeera.text.slice(0, 300));
+    check("a traveller picked on an inquiry shows on it", withMeera.text.includes("Test Meera (Daughter), 8") && (await inquiry()).travellerIds.join() === meera.id, withMeera.text.slice(0, 300));
     const renamed = await admin.submit(cPage, `value="${meera.id}"`, { name: "Test Meera Example", relation: "Daughter", age: "8" }, "Save");
-    const meera2 = (await col("customers").findOne({ _id: asha._id })).travellers[0];
+    const meera2 = (await customer()).travellers[0];
     check("a traveller can be changed; the day their age was given stays when the age is the same", renamed.text.includes("Test Meera Example saved.") && meera2.name === "Test Meera Example" && meera2.ageNotedOn === today && meera2.id === meera.id);
     const removed = await admin.submit(cPage, `value="${meera.id}"`, {}, "Remove");
-    check("removing a traveller also takes them off their inquiries", removed.text.includes("Traveller removed.") && (await col("customers").findOne({ _id: asha._id })).travellers.length === 0 && (await col("inquiries").findOne({ _id: inq1._id })).travellerIds.length === 0, removed.text.slice(0, 200));
+    check("removing a traveller also takes them off their inquiries", removed.text.includes("Traveller removed.") && (await customer()).travellers.length === 0 && (await inquiry()).travellerIds.length === 0, removed.text.slice(0, 200));
 
     const customers = await admin.get("/customers?q=test+asha");
     check("Customers finds them by name and shows how many inquiries are open", customers.text.includes("Test Asha Example") && customers.text.includes("3 open") && !customers.text.includes("Test Ravi Example"), customers.text.slice(0, 300));
