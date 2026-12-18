@@ -1,0 +1,152 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { requireUser } from "@/lib/auth";
+import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } from "@/lib/customers";
+import { addNote, createInquiry, FollowUpInput, InquiryInput, inquiryCounts, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
+import { sydneyDay } from "@/lib/inquiry-rules";
+
+export interface InquiryFormState {
+  /** Goes up with every answer, so the form shows what was typed again. */
+  n: number;
+  error?: string;
+  /** Customers who already have this phone or email. */
+  dup?: { id: string; name: string; phone?: string; email?: string; all: number; open: number }[];
+  values?: Record<string, string | string[]>;
+}
+
+const str = (f: FormData, k: string) => {
+  const v = f.get(k);
+  return typeof v === "string" ? v : "";
+};
+const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Check the form.";
+
+/** What was typed, to put back in the form. */
+function typed(f: FormData): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const k of new Set(f.keys())) {
+    if (k.startsWith("$") || k === "dupChoice") continue;
+    const all = f.getAll(k).filter((v): v is string => typeof v === "string");
+    out[k] = k === "travellerIds" ? all : (all[0] ?? "");
+  }
+  return out;
+}
+
+/** Adds an inquiry (and its customer, if new) or saves changes to one. */
+export async function saveInquiryAction(prev: InquiryFormState, f: FormData): Promise<InquiryFormState> {
+  const user = await requireUser();
+  const back = (more: Partial<InquiryFormState>): InquiryFormState => ({ n: prev.n + 1, values: typed(f), ...more });
+
+  const trip = InquiryInput.safeParse({
+    source: str(f, "source"),
+    referredBy: str(f, "referredBy"),
+    kind: str(f, "kind"),
+    tripType: str(f, "tripType"),
+    destinations: str(f, "destinations"),
+    dateFrom: str(f, "dateFrom"),
+    dateTo: str(f, "dateTo"),
+    datesNote: str(f, "datesNote"),
+    departureCity: str(f, "departureCity"),
+    flights: str(f, "flights"),
+    adults: str(f, "adults"),
+    children: str(f, "children"),
+    travellerIds: f.getAll("travellerIds").filter((v): v is string => typeof v === "string"),
+    budgetAmount: str(f, "budgetAmount"),
+    budgetPer: str(f, "budgetPer") || "total",
+    message: str(f, "message"),
+    notes: str(f, "notes"),
+  });
+  if (!trip.success) return back({ error: firstIssue(trip.error) });
+
+  let goTo: string;
+  try {
+    if (str(f, "mode") === "edit") {
+      const id = str(f, "inquiryId");
+      await updateInquiry(user, id, trip.data);
+      goTo = `/inquiries/${id}?note=${encodeURIComponent("Saved.")}`;
+    } else {
+      const followUp = FollowUpInput.safeParse({ on: str(f, "followUpOn"), note: str(f, "followUpNote") });
+      if (!followUp.success) return back({ error: firstIssue(followUp.error) });
+
+      let customerId = str(f, "customerId");
+      if (!customerId) {
+        const who = CustomerInput.safeParse({ name: str(f, "name"), phone: str(f, "phone"), email: str(f, "email") });
+        if (!who.success) return back({ error: firstIssue(who.error) });
+        const contact = contactOf(who.data);
+        if (!contact.phoneKey && !contact.email) return back({ error: "Add a phone number or an email, so there is a way to reply." });
+        const same = await findByContact(contact);
+        const choice = str(f, "dupChoice");
+        if (same.length && choice.startsWith("use:") && same.some((c) => c._id === choice.slice(4))) {
+          customerId = choice.slice(4);
+        } else if (same.length && choice !== "new") {
+          const counts = await inquiryCounts(same.map((c) => c._id));
+          return back({ dup: same.map((c) => ({ id: c._id, name: c.name, phone: c.phone, email: c.email, all: counts.get(c._id)?.all ?? 0, open: counts.get(c._id)?.open ?? 0 })) });
+        } else {
+          customerId = await createCustomer(user, who.data);
+        }
+      }
+      const id = await createInquiry(user, customerId, trip.data, followUp.data, sydneyDay(new Date()));
+      goTo = `/inquiries/${id}?note=${encodeURIComponent("Inquiry added.")}`;
+    }
+  } catch (e) {
+    if (e instanceof CrmError) return back({ error: e.message });
+    throw e;
+  }
+  revalidatePath("/inquiries");
+  redirect(goTo);
+}
+
+const id = (f: FormData) => z.string().regex(/^[0-9a-f]{24}$/).parse(str(f, "id"));
+
+/** Runs a change on one inquiry, then comes back to its page with a note or the problem. */
+async function run(f: FormData, fn: (inquiryId: string) => Promise<string>): Promise<never> {
+  const inquiryId = id(f);
+  let note: string;
+  try {
+    note = await fn(inquiryId);
+  } catch (e) {
+    if (e instanceof CrmError) redirect(`/inquiries/${inquiryId}?error=${encodeURIComponent(e.message)}`);
+    if (e instanceof z.ZodError) redirect(`/inquiries/${inquiryId}?error=${encodeURIComponent(firstIssue(e))}`);
+    throw e;
+  }
+  revalidatePath("/inquiries");
+  redirect(`/inquiries/${inquiryId}?note=${encodeURIComponent(note)}`);
+}
+
+export async function setStageAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    const stage = z.enum(["new", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "approved"]).parse(str(f, "stage"));
+    await setStage(user, inquiryId, stage);
+    return "Stage changed.";
+  });
+}
+
+export async function markLostAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    const reason = z.enum(["price", "booked_elsewhere", "no_reply", "changed_plans", "could_not_do", "other"], "Choose why it was lost.").parse(str(f, "reason"));
+    await setStage(user, inquiryId, "lost", { reason, note: str(f, "note").trim().slice(0, 300) || undefined });
+    return "Marked as lost.";
+  });
+}
+
+export async function followUpAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    const clear = str(f, "clear") === "1";
+    const input = FollowUpInput.parse(clear ? {} : { on: str(f, "on"), note: str(f, "note") });
+    await setFollowUp(user, inquiryId, input, sydneyDay(new Date()));
+    return input.on ? "Follow-up saved." : "Follow-up cleared.";
+  });
+}
+
+export async function addNoteAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    await addNote(user, inquiryId, str(f, "text"));
+    return "Note added.";
+  });
+}

@@ -1,6 +1,6 @@
 /**
- * What is stored in the database. Only the people who sign in and the plumbing so far:
- * customers, inquiries, packages, itineraries, quotes and suppliers are added as each screen is built.
+ * What is stored in the database: the people who sign in, the plumbing, customers and inquiries.
+ * Packages, itineraries, quotes and suppliers are added as each screen is built.
  */
 
 /** Both kinds of people are Journeys Unlimited staff. Admins also manage people, settings and backups. */
@@ -59,4 +59,95 @@ export interface SettingsDoc {
   alertEmails?: string[];
   updatedAt?: Date;
   updatedBy?: string;
+}
+
+// ---------------------------------------------------------------- customers
+
+/** Someone who travels with the customer. Kept on the customer and picked for each inquiry. */
+export interface Traveller {
+  id: string;
+  name: string;
+  /** How they relate to the customer, in the staff member's words: "Wife", "Son", "Mother". */
+  relation?: string;
+  /** Their age as told on ageNotedOn. Dates of birth are only collected at booking. */
+  age?: number;
+  ageNotedOn?: string; // YYYY-MM-DD, Sydney
+}
+
+export interface CustomerDoc {
+  _id: string;
+  name: string;
+  /** As staff see it, e.g. +61 412 345 678. */
+  phone?: string;
+  /** Digits only, with the country code when known. The same phone always gives the same key. */
+  phoneKey?: string;
+  email?: string; // lower case
+  /** Where they live, in a few words. */
+  suburb?: string;
+  notes?: string;
+  travellers: Traveller[];
+  createdAt: Date;
+  createdBy: string;
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+// ---------------------------------------------------------------- inquiries
+
+export type InquiryStage = "new" | "packages_sent" | "with_supplier" | "with_customer" | "itinerary_agreed" | "quote_requested" | "quote_sent" | "approved" | "lost";
+export type InquirySource = "whatsapp" | "website" | "phone" | "referral" | "other";
+/** What the customer is after, which decides how much of the flow is needed. */
+export type InquiryKind = "ideas" | "custom" | "group" | "single";
+export type TripType = "family_visit" | "wedding" | "pilgrimage" | "holiday" | "other";
+export type LostReason = "price" | "booked_elsewhere" | "no_reply" | "changed_plans" | "could_not_do" | "other";
+
+export interface InquiryDoc {
+  _id: string;
+  inquiryNo: string; // INQ-1001
+  customerId: string;
+  source: InquirySource;
+  /** Who sent them, for a referral. */
+  referredBy?: string;
+  kind: InquiryKind;
+  tripType: TripType;
+  destinations: string;
+  /** Tentative travel dates, YYYY-MM-DD. */
+  dateFrom?: string;
+  dateTo?: string;
+  /** "Flexible in January", "school holidays". */
+  datesNote?: string;
+  departureCity?: string;
+  flights: "yes" | "no" | "unsure";
+  adults?: number;
+  children?: number;
+  /** Which of the customer's travellers are going. */
+  travellerIds: string[];
+  /** In AUD. */
+  budget?: { amount: number; per: "person" | "total" };
+  /** What the customer wrote, pasted in. */
+  message?: string;
+  notes?: string;
+  stage: InquiryStage;
+  /** When it entered this stage: "days waiting" counts from here. */
+  stageSince: Date;
+  lost?: { reason: LostReason; note?: string };
+  /** The day to follow up, YYYY-MM-DD in Sydney. */
+  followUpOn?: string;
+  followUpNote?: string;
+  createdAt: Date;
+  createdBy: string;
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+/** One line in an inquiry's history. Never edited or removed. */
+export interface ActivityDoc {
+  _id: string;
+  inquiryId: string;
+  customerId: string;
+  at: Date;
+  by: string;
+  byName: string;
+  kind: "created" | "stage" | "follow_up" | "note" | "edited";
+  text: string;
 }

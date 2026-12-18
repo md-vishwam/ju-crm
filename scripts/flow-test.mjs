@@ -7,7 +7,7 @@
  *
  *   npm run build && npx next start -p 3100        # in one terminal
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d e f g, then z
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i e f g, then z
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -27,6 +27,8 @@ const BASE = (process.env.FLOW_TEST_URL || "http://localhost:3100").replace(/\/+
 const ADMIN = "test-admin@example.invalid";
 const STAFF = "test-staff@example.invalid";
 const TEST_EMAIL = /@example\.invalid$/;
+// Phone numbers set aside for tests and drama: they belong to nobody.
+const TEST_PHONES = ["61491570006", "61491570156", "61491570157", "61491570158", "61491570159", "61491570110"];
 const RESTORE_DB = "jucrm_restore_test";
 const BACKUP_FILE = path.join(tmpdir(), "ju-crm-flow-test.json.gz");
 const STATE_FILE = path.resolve(".data/flow-test-state.json");
@@ -174,6 +176,7 @@ const PHASES = {
     check("a short password is refused (nothing saved)", (await person(ADMIN)).status === "invited" && !(await person(ADMIN)).passwordHash);
     const set = await anon.submit(`/reset?token=${invite}`, 'name="confirm"', { password: state.pw.one, confirm: state.pw.one });
     const after = await person(ADMIN);
+    state.adminPw = state.pw.one;
     check("choosing a password activates the account, and the password is stored hashed", set.path.startsWith("/login?reset=1") && after.status === "active" && /^\$2[aby]\$12\$/.test(after.passwordHash ?? ""), set.path);
     check("the invitation link works only once", (await anon.get(`/reset?token=${invite}`)).text.includes("expired or was already used"));
 
@@ -231,6 +234,9 @@ const PHASES = {
     const blocked = [];
     for (const p of ["/admin/people", "/admin/emails", "/admin/backups", "/admin/settings", "/admin/backups/file?name=backups/x.json.gz"]) blocked.push((await staff.get(p)).path);
     check("staff are turned away from every admin screen and from backup downloads", blocked.every((p) => p === "/"), blocked.join(" "));
+    const allowed = [];
+    for (const p of ["/inquiries", "/customers", "/inquiries/new"]) allowed.push((await staff.get(p)).path);
+    check("staff can open Inquiries, Customers and the add-inquiry form", allowed.join() === "/inquiries,/customers,/inquiries/new", allowed.join(" "));
   },
 
   // ------------------------------------------------------------ people: roles and access
@@ -285,6 +291,147 @@ const PHASES = {
     check("restore refuses to write over existing records unless told to replace", refused.includes("--replace"), refused.trim());
   },
 
+  // ------------------------------------------------------------ customers, inquiries and follow-ups
+  async i() {
+    const anon = new Browser("anon2");
+    const closed = [];
+    for (const p of ["/inquiries", "/customers", "/inquiries/new"]) closed.push((await anon.get(p)).path);
+    check("not signed in: Inquiries, Customers and the add form send you to the sign-in page", closed.every((p) => p === "/login"), closed.join(" "));
+
+    const admin = new Browser("admin");
+    if ((await admin.get("/")).path !== "/") await signIn(admin, ADMIN, state.adminPw);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const plus = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const mine = () => col("customers").find({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] }).sort({ createdAt: 1 }).toArray();
+    const theirs = async () => col("inquiries").find({ customerId: { $in: (await mine()).map((c) => c._id) } }).sort({ createdAt: 1 }).toArray();
+    const trip = { source: "whatsapp", kind: "ideas", tripType: "holiday", flights: "unsure", budgetPer: "total" };
+    const add = (fields) => admin.submit("/inquiries/new", 'name="destinations"', { ...trip, ...fields });
+
+    const home = await admin.get("/");
+    check("Follow-ups is the home page, with links to Inquiries and Customers", home.text.includes("Follow-ups") && home.html.includes('href="/inquiries"') && home.html.includes('href="/customers"'), home.text.slice(0, 200));
+
+    // The messages on this form appear through JavaScript, which this test does not run: it checks what was saved.
+    await add({ name: "Test Nobody", destinations: "Nowhere (test)" });
+    check("an inquiry with no phone and no email is refused (nothing saved)", !(await col("customers").findOne({ name: "Test Nobody" })));
+    await add({ name: "Test Nobody", phone: "12", destinations: "Nowhere (test)" });
+    check("a phone number that is too short is refused (nothing saved)", !(await col("customers").findOne({ name: "Test Nobody" })));
+    await add({ name: "Test Asha Example", phone: "0491 570 006", destinations: "Kerala (test)", dateFrom: "2027-02-10", dateTo: "2027-02-01" });
+    check("an end date before the start date is refused (nothing saved)", (await mine()).length === 0);
+
+    const first = await add({
+      name: "Test Asha Example", phone: "0491 570 006", email: "Test-Asha@Example.invalid", message: "Hi, we are thinking of Kerala in Jan.\nTwo adults and our daughter.",
+      destinations: "Kerala and Goa (test)", dateFrom: "2027-01-10", dateTo: "2027-01-24", datesNote: "flexible", adults: "2", children: "1", budgetAmount: "12000", followUpOn: plus(1), followUpNote: "Send packages",
+    });
+    const [asha] = await mine();
+    const [inq1] = await theirs();
+    check("adding an inquiry makes the customer and the inquiry, and opens the inquiry", first.path.startsWith(`/inquiries/${inq1?._id}`) && first.text.includes("Inquiry added."), first.path);
+    check("the phone is stored the same way however it is typed, and the email in lower case", asha?.phoneKey === "61491570006" && asha?.phone === "+61 491 570 006" && asha?.email === "test-asha@example.invalid", JSON.stringify(asha));
+    check("the inquiry gets a number, starts at New, and blank fields are left out", /^INQ-\d{4,}$/.test(inq1?.inquiryNo ?? "") && inq1.stage === "new" && !("departureCity" in inq1) && Object.values(inq1).every((v) => v !== null), JSON.stringify(inq1));
+    check(
+      "the inquiry page shows the trip, the customer and a WhatsApp link",
+      ["Kerala and Goa (test)", "Test Asha Example", "+61 491 570 006", "10 Jan 2027 to 24 Jan 2027 · flexible (14 nights)", "2 adults, 1 child", "$12,000 in total", "we are thinking of Kerala", "Inquiry added (WhatsApp)", "Send packages"].every((t) => first.text.includes(t)) &&
+        first.html.includes("https://wa.me/61491570006"),
+      first.text.slice(0, 400),
+    );
+
+    await add({ name: "Asha P", phone: "+61 491 570 006", destinations: "Sri Lanka (test)" });
+    check("the same phone typed another way is spotted: nothing is added until you choose", (await mine()).length === 1 && (await theirs()).length === 1);
+    await add({ name: "Asha P", phone: "0491 570 156", email: "TEST-ASHA@example.invalid", destinations: "Sri Lanka (test)" });
+    check("the same email is spotted too", (await mine()).length === 1 && (await theirs()).length === 1);
+    const second = await add({ name: "Asha P", phone: "+61 491 570 006", destinations: "Sri Lanka (test)", dupChoice: `use:${asha._id}` });
+    const inqs2 = await theirs();
+    check("choosing the existing customer adds the inquiry to them", (await mine()).length === 1 && inqs2.length === 2 && inqs2[1].customerId === asha._id && second.text.includes("Test Asha Example"), second.path);
+    check("inquiry numbers go up by one", Number(inqs2[1].inquiryNo.slice(4)) === Number(inq1.inquiryNo.slice(4)) + 1, inqs2.map((i) => i.inquiryNo).join());
+    await add({ name: "Test Ravi Example", phone: "0491570006", destinations: "Bali (test)", dupChoice: "new" });
+    check("choosing 'a different person' makes a second customer with the same phone", (await mine()).length === 2 && (await theirs()).length === 3);
+    const forAsha = await admin.submit(`/inquiries/new?customer=${asha._id}`, 'name="destinations"', { ...trip, destinations: "Singapore (test)", followUpOn: "" });
+    check("an inquiry added from a customer's page goes to that customer, with no follow-up when the date is left empty", (await theirs()).filter((i) => i.customerId === asha._id).length === 3 && !(await theirs()).at(-1).followUpOn, forAsha.path);
+
+    const list = await admin.get("/inquiries");
+    check("Inquiries lists them, newest change first", list.text.includes("Kerala and Goa (test)") && list.text.indexOf("Singapore (test)") < list.text.indexOf("Kerala and Goa (test)"), list.text.slice(0, 300));
+    const byPhone = await admin.get("/inquiries?q=0491+570+006");
+    const byPlace = await admin.get("/inquiries?q=kerala");
+    const byNo = await admin.get(`/inquiries?q=${inq1.inquiryNo}`);
+    const none = await admin.get("/inquiries?q=zzzz-no-such");
+    check("search finds an inquiry by phone, by place and by number, and says when nothing matches", byPhone.text.includes("Kerala and Goa (test)") && byPlace.text.includes("Kerala and Goa (test)") && !byPlace.text.includes("Bali (test)") && byNo.text.includes("Kerala and Goa (test)") && none.text.includes("Nothing matches"));
+
+    // ---- stages
+    const page1 = `/inquiries/${inq1._id}`;
+    const moved = await admin.submit(page1, 'name="stage"', { stage: "packages_sent" });
+    check("moving the stage is saved and written in the history", moved.text.includes("Stage changed.") && moved.text.includes("Stage: New → Packages sent.") && (await col("inquiries").findOne({ _id: inq1._id })).stage === "packages_sent", moved.text.slice(0, 200));
+    const waiting = await admin.get("/");
+    // The text of one list on the Follow-ups page, found by its heading.
+    const section = (page, title) => {
+      const part = page.html.split("<section").slice(1).map((x) => x.split("</section>")[0]).find((x) => textOf(x.slice(0, x.indexOf("</h2>"))).includes(title));
+      return part ? textOf(part) : "";
+    };
+    check("Follow-ups shows it under Waiting on customer", section(waiting, "Waiting on customer").includes("Kerala and Goa (test)"), waiting.text.slice(0, 300));
+    const noReason = await admin.submit(page1, 'name="reason"', {});
+    check("marking as lost needs a reason", noReason.text.includes("Choose why it was lost.") && (await col("inquiries").findOne({ _id: inq1._id })).stage === "packages_sent", noReason.text.slice(0, 200));
+    const lost = await admin.submit(page1, 'name="reason"', { reason: "price", note: "Wanted under 10k" });
+    const lostDoc = await col("inquiries").findOne({ _id: inq1._id });
+    check("marking as lost records the reason and drops the follow-up", lost.text.includes("Marked as lost: Too expensive. Wanted under 10k") && lostDoc.stage === "lost" && lostDoc.lost.reason === "price" && !lostDoc.followUpOn && lost.text.includes("This inquiry is closed"), lost.text.slice(0, 300));
+    const lostTab = await admin.get("/inquiries?tab=lost");
+    const openTab = await admin.get("/inquiries");
+    check("a lost inquiry moves from the Open list to the Lost list", lostTab.text.includes("Kerala and Goa (test)") && !openTab.text.includes("Kerala and Goa (test)"));
+    const reopened = await admin.submit(page1, 'name="stage"', { stage: "new" });
+    const reDoc = await col("inquiries").findOne({ _id: inq1._id });
+    check("a lost inquiry can be reopened, which forgets the reason", reopened.text.includes("Reopened: Lost → New.") && reDoc.stage === "new" && !reDoc.lost, reopened.text.slice(0, 200));
+
+    // ---- follow-ups
+    const undated = await admin.get("/");
+    check("an inquiry that is your move with no follow-up day is listed as easy to forget", section(undated, "Your move, no follow-up date").includes("Kerala and Goa (test)"), undated.text.slice(0, 300));
+    const past = await admin.submit(page1, 'name="on"', { on: plus(-1), note: "x" });
+    check("a follow-up day in the past is refused", past.text.includes("The follow-up date is in the past.") && !(await col("inquiries").findOne({ _id: inq1._id })).followUpOn, past.text.slice(0, 200));
+    const due = await admin.submit(page1, 'name="on"', { on: today, note: "Call Asha" });
+    check("a follow-up for today is saved and written in the history", due.text.includes("Follow-up saved.") && due.text.includes("Call Asha") && (await col("inquiries").findOne({ _id: inq1._id })).followUpOn === today, due.text.slice(0, 200));
+    const dueHome = await admin.get("/");
+    check("Follow-ups shows it under Due today", section(dueHome, "Due today").includes("Kerala and Goa (test)") && !section(dueHome, "Overdue").includes("Kerala and Goa (test)"), dueHome.text.slice(0, 300));
+    await col("inquiries").updateOne({ _id: inq1._id }, { $set: { followUpOn: plus(-3) } }); // as if three days had passed
+    const overdueHome = await admin.get("/");
+    check("three days later it is under Overdue, saying so", section(overdueHome, "Overdue").includes("Kerala and Goa (test)") && section(overdueHome, "Overdue").includes("3 days overdue"), overdueHome.text.slice(0, 300));
+    const cleared = await admin.submit(page1, 'name="on"', {}, "Clear");
+    check("the follow-up can be cleared", cleared.text.includes("Follow-up cleared.") && !(await col("inquiries").findOne({ _id: inq1._id })).followUpOn, cleared.text.slice(0, 200));
+
+    // ---- notes and edits
+    const noted = await admin.submit(page1, 'name="text"', { text: "Called, left a message.\nWants to add Munnar." });
+    const lastNote = (await col("activity").find({ inquiryId: inq1._id, kind: "note" }).toArray()).at(-1);
+    check("a note is added to the history with who wrote it", noted.text.includes("Note added.") && noted.text.includes("Wants to add Munnar.") && lastNote?.byName === "Test Admin", noted.text.slice(0, 200));
+    await admin.submit(`${page1}/edit`, 'name="destinations"', { ...trip, destinations: "Kerala and Goa (test)", dateFrom: "2027-01-12", dateTo: "2027-01-24", adults: "2", children: "1", budgetAmount: "", message: "Hi, we are thinking of Kerala in Jan.\nTwo adults and our daughter." });
+    const edited = await col("inquiries").findOne({ _id: inq1._id });
+    const editLog = (await col("activity").find({ inquiryId: inq1._id, kind: "edited" }).toArray()).at(-1);
+    check("editing saves the changes, clears a field left empty, and the history names what changed", edited.dateFrom === "2027-01-12" && !("budget" in edited) && !("datesNote" in edited) && editLog?.text === "Details changed: dates, budget.", JSON.stringify({ edited, editLog }));
+
+    // ---- the customer's page and travellers
+    const cPage = `/customers/${asha._id}`;
+    const cust = await admin.get(cPage);
+    check("the customer's page lists their three inquiries", ["Kerala and Goa (test)", "Sri Lanka (test)", "Singapore (test)"].every((t) => cust.text.includes(t)) && !cust.text.includes("Bali (test)"), cust.text.slice(0, 300));
+    const saved = await admin.submit(cPage, 'name="suburb"', { name: "Test Asha Example", phone: "+61 491 570 006", email: "test-asha@example.invalid", suburb: "Parramatta", notes: "Vegetarian." });
+    check("saving the customer's details works, and says the phone is shared", saved.text.includes("Saved. The same phone or email is also on Test Ravi Example.") && (await col("customers").findOne({ _id: asha._id })).suburb === "Parramatta", saved.text.slice(0, 200));
+    const badPhone = await admin.submit(cPage, 'name="suburb"', { name: "Test Asha Example", phone: "123", email: "test-asha@example.invalid" });
+    check("a bad phone number is refused on the customer's page", badPhone.text.includes("That phone number doesn't look right.") && (await col("customers").findOne({ _id: asha._id })).phoneKey === "61491570006", badPhone.text.slice(0, 200));
+    const noContact = await admin.submit(cPage, 'name="suburb"', { name: "Test Asha Example", phone: "", email: "" });
+    check("a customer must keep a phone or an email", noContact.text.includes("Keep a phone number or an email") && (await col("customers").findOne({ _id: asha._id })).phoneKey === "61491570006", noContact.text.slice(0, 200));
+    const added = await admin.submit(cPage, "Add traveller", { name: "Test Meera", relation: "Daughter", age: "8" });
+    const meera = (await col("customers").findOne({ _id: asha._id })).travellers[0];
+    check("a traveller is added with the day their age was given", added.text.includes("Test Meera added.") && meera?.age === 8 && meera?.ageNotedOn === today && meera?.relation === "Daughter", JSON.stringify(meera));
+    await admin.submit(`${page1}/edit`, 'name="destinations"', { ...trip, destinations: "Kerala and Goa (test)", dateFrom: "2027-01-12", dateTo: "2027-01-24", adults: "2", children: "1", travellerIds: meera.id });
+    const withMeera = await admin.get(page1);
+    check("a traveller picked on an inquiry shows on it", withMeera.text.includes("Test Meera (Daughter), 8") && (await col("inquiries").findOne({ _id: inq1._id })).travellerIds.join() === meera.id, withMeera.text.slice(0, 300));
+    const renamed = await admin.submit(cPage, `value="${meera.id}"`, { name: "Test Meera Example", relation: "Daughter", age: "8" }, "Save");
+    const meera2 = (await col("customers").findOne({ _id: asha._id })).travellers[0];
+    check("a traveller can be changed; the day their age was given stays when the age is the same", renamed.text.includes("Test Meera Example saved.") && meera2.name === "Test Meera Example" && meera2.ageNotedOn === today && meera2.id === meera.id);
+    const removed = await admin.submit(cPage, `value="${meera.id}"`, {}, "Remove");
+    check("removing a traveller also takes them off their inquiries", removed.text.includes("Traveller removed.") && (await col("customers").findOne({ _id: asha._id })).travellers.length === 0 && (await col("inquiries").findOne({ _id: inq1._id })).travellerIds.length === 0, removed.text.slice(0, 200));
+
+    const customers = await admin.get("/customers?q=test+asha");
+    check("Customers finds them by name and shows how many inquiries are open", customers.text.includes("Test Asha Example") && customers.text.includes("3 open") && !customers.text.includes("Test Ravi Example"), customers.text.slice(0, 300));
+    const byDigits = await admin.get("/customers?q=0491570006");
+    check("Customers finds both people who share the phone", byDigits.text.includes("Test Asha Example") && byDigits.text.includes("Test Ravi Example"));
+    const missing = [await admin.get("/customers/000000000000000000000000"), await admin.get("/inquiries/000000000000000000000000"), await admin.get("/inquiries/not-an-id")];
+    check("a customer or inquiry that does not exist gives the not-found page", missing.every((m) => m.text.includes("could not be found")), missing.map((m) => m.text.slice(0, 80)).join(" | "));
+  },
+
   // ------------------------------------------------------------ change password
   async e() {
     const admin = new Browser("admin");
@@ -297,6 +444,7 @@ const PHASES = {
     await signIn(second, ADMIN, state.pw.one);
     check("a second device is signed in too", (await second.get("/")).path === "/");
     await admin.submit("/account", 'name="current"', { current: state.pw.one, password: state.pw.two, confirm: state.pw.two });
+    if ((await person(ADMIN)).passwordHash !== before) state.adminPw = state.pw.two;
     check("changing the password keeps this device in and signs the other out", (await person(ADMIN)).passwordHash !== before && (await admin.get("/")).path === "/" && (await second.get("/")).path === "/login");
   },
 
@@ -310,6 +458,7 @@ const PHASES = {
     check("forgot password says the same thing for a known and an unknown email", forgot.text.includes("If that email has an account") && unknown.text.includes("If that email has an account"));
     check("a reset link is emailed for the real account only", !!linkToken(mail) && !(await lastEmail("nobody@example.invalid", "reset")));
     const done = await anon.submit(`/reset?token=${linkToken(mail)}`, 'name="confirm"', { password: state.pw.three, confirm: state.pw.three });
+    if (done.path.startsWith("/login?reset=1")) state.adminPw = state.pw.three;
     check("the reset link sets a new password and signs every device out", done.path.startsWith("/login?reset=1") && (await admin.get("/")).path === "/login", done.path);
     const old = await anon.submit("/login", 'name="password"', { email: ADMIN, password: state.pw.two });
     check("the old password no longer works", old.path.startsWith("/login?error=1"), old.path);
@@ -323,7 +472,7 @@ const PHASES = {
     // The earlier phases used up the test admin's sign-in tries for this quarter hour. Start a fresh count.
     await col("rate_limits").deleteMany({ _id: { $in: [`login-email:${ADMIN}`, `signin-code:${me._id}`] } });
     const admin = new Browser("admin");
-    if ((await admin.get("/")).path !== "/") await signIn(admin, ADMIN, state.pw.three);
+    if ((await admin.get("/")).path !== "/") await signIn(admin, ADMIN, state.adminPw);
     const out = await admin.submit("/", "Sign out");
     check("Sign out ends the session", out.path === "/login" && (await admin.get("/")).path === "/login", out.path);
     const hammer = new Browser("hammer");
@@ -331,7 +480,7 @@ const PHASES = {
     for (let i = 0; i < 11; i++) last = (await hammer.submit("/login", 'name="password"', { email: "hammer@example.invalid", password: "x" })).path;
     check("the 11th sign-in try for one email in 15 minutes is blocked", last.startsWith("/login?error=limit"), last);
     const locker = new Browser("locker");
-    await locker.submit("/login", 'name="password"', { email: ADMIN, password: state.pw.three });
+    await locker.submit("/login", 'name="password"', { email: ADMIN, password: state.adminPw });
     let lock = "";
     for (let i = 0; i < 6 && !lock.startsWith("/login?error=code-locked"); i++) lock = (await locker.submit("/login/code", 'name="code"', { code: "000001" })).path;
     check("five wrong codes end that code", lock.startsWith("/login?error=code-locked"), lock);
@@ -352,17 +501,30 @@ const PHASES = {
       ).deletedCount,
       users: (await col("users").deleteMany({ _id: { $in: ids } })).deletedCount,
     };
+    // Test customers (by their made-up emails and reserved phone numbers) with their inquiries and history.
+    const testCustomers = (await col("customers").find({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] }, { projection: { _id: 1 } }).toArray()).map((c) => c._id);
+    removed.activity = (await col("activity").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
+    removed.inquiries = (await col("inquiries").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
+    removed.customers = (await col("customers").deleteMany({ _id: { $in: testCustomers } })).deletedCount;
+    // With no inquiries left, numbering starts again from the beginning.
+    if ((await col("inquiries").countDocuments()) === 0) await col("counters").deleteOne({ _id: "inquiry" });
     await client.db(RESTORE_DB).dropDatabase();
     if (existsSync(BACKUP_FILE)) rmSync(BACKUP_FILE);
     // Settings go back to how the seed leaves them.
     await col("settings").updateOne({ _id: "settings" }, { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } });
     console.log("removed:", JSON.stringify(removed));
     const left = {};
-    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings"]) left[n] = await col(n).countDocuments();
-    const testLeft = (await col("users").countDocuments({ email: TEST_EMAIL })) + (await col("outbox").countDocuments({ to: TEST_EMAIL })) + (await col("rate_limits").countDocuments({ _id: /example\.invalid/ }));
+    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters"]) left[n] = await col(n).countDocuments();
+    const testLeft =
+      (await col("users").countDocuments({ email: TEST_EMAIL })) +
+      (await col("outbox").countDocuments({ to: TEST_EMAIL })) +
+      (await col("rate_limits").countDocuments({ _id: /example\.invalid/ })) +
+      (await col("customers").countDocuments({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] })) +
+      (await col("inquiries").countDocuments({ destinations: /\(test\)$/ })) +
+      (await col("activity").countDocuments({ customerId: { $in: testCustomers } }));
     const dbs = (await client.db("admin").command({ listDatabases: 1, nameOnly: true })).databases.map((d) => d.name);
     const s = await col("settings").findOne({ _id: "settings" });
-    check("clean-up: no test people, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
+    check("clean-up: no test people, customers, inquiries, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
     check(`clean-up: problem alerts go to ${ALERT_TO} only`, s?.alertEmails?.join() === ALERT_TO && !s.updatedBy, JSON.stringify(s));
     console.log(`left in ${dbName}:`, JSON.stringify(left), "| databases:", dbs.join(", "));
     const failed = state.results.filter((r) => !r.ok);

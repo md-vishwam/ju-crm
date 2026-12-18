@@ -2,15 +2,21 @@ import Link from "next/link";
 import { logout } from "@/app/(app)/actions";
 import { currentUser } from "@/lib/auth";
 
-// The customer screens (Inquiries, Customers, Packages, Suppliers, Follow-ups) are added here as they are built.
+// Packages, suppliers and quotes are added here as they are built.
+const WORK = [
+  { href: "/", label: "Follow-ups" },
+  { href: "/inquiries", label: "Inquiries" },
+  { href: "/customers", label: "Customers" },
+];
 const NAV = {
   admin: [
+    ...WORK,
     { href: "/admin/people", label: "People" },
     { href: "/admin/emails", label: "Emails" },
     { href: "/admin/backups", label: "Backups" },
     { href: "/admin/settings", label: "Settings" },
   ],
-  staff: [] as { href: string; label: string }[],
+  staff: WORK,
 };
 
 export async function Header() {

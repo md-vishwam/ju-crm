@@ -9,8 +9,17 @@ async function main() {
   await c.tokens.createIndex({ userId: 1, type: 1 });
   await c.rateLimits.createIndex({ resetAt: 1 }, { expireAfterSeconds: 0 });
   await c.outbox.createIndex({ createdAt: -1 });
+  // Customers are matched on phone and email; neither is unique, because families share them.
+  await c.customers.createIndex({ phoneKey: 1 }, { sparse: true });
+  await c.customers.createIndex({ email: 1 }, { sparse: true });
+  await c.customers.createIndex({ updatedAt: -1 });
+  await c.inquiries.createIndex({ inquiryNo: 1 }, { unique: true });
+  await c.inquiries.createIndex({ customerId: 1, createdAt: -1 });
+  await c.inquiries.createIndex({ stage: 1, followUpOn: 1 });
+  await c.inquiries.createIndex({ updatedAt: -1 });
+  await c.activity.createIndex({ inquiryId: 1, at: -1 });
 
-  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox })) {
+  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox, customers: c.customers, inquiries: c.inquiries, activity: c.activity })) {
     console.log(name.padEnd(12), (await col.indexes()).map((i) => i.name).join(", "));
   }
   await (await getClient()).close();
