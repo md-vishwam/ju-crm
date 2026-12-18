@@ -22,7 +22,8 @@ body {
 }
 
 .field {
-  @apply rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink outline-none focus:border-navy;
+  /* min-w-0 lets a field shrink inside a narrow column instead of pushing the page wider than a phone. */
+  @apply min-w-0 max-w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink outline-none focus:border-navy;
 }
 .btn {
   @apply inline-flex items-center justify-center rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-navy hover:brightness-95;

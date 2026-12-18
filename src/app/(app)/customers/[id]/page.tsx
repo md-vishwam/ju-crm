@@ -68,7 +68,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
       </section>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <section className="rounded-2xl border border-line bg-card p-5">
+        <section className="min-w-0 rounded-2xl border border-line bg-card p-5">
           <h2 className="font-display text-xl text-navy">Details</h2>
           <form action={saveCustomerAction} className="mt-3 grid gap-4 sm:grid-cols-2">
             <input type="hidden" name="id" value={c._id} />
@@ -98,25 +98,25 @@ export default async function CustomerPage({ params, searchParams }: { params: P
           </form>
         </section>
 
-        <section className="rounded-2xl border border-line bg-card p-5">
+        <section className="min-w-0 rounded-2xl border border-line bg-card p-5">
           <h2 className="font-display text-xl text-navy">Travellers</h2>
           <p className="mt-1 text-xs text-muted">The people who travel with {c.name.split(" ")[0]}. Add {c.name.split(" ")[0]} too if they travel. Pick who is going on each inquiry.</p>
           <div className="mt-3 flex flex-col gap-3">
             {c.travellers.map((t) => {
               const age = ageNow(t, today);
               return (
-                <form key={t.id} action={saveTravellerAction} className="grid grid-cols-[1fr_7rem_4.5rem] items-end gap-2 border-b border-line pb-3">
+                <form key={t.id} action={saveTravellerAction} className="grid grid-cols-[minmax(0,1fr)_6.5rem_4.5rem] items-end gap-2 border-b border-line pb-3">
                   <input type="hidden" name="id" value={c._id} />
                   <input type="hidden" name="travellerId" value={t.id} />
-                  <label className="flex flex-col gap-1 text-xs text-muted">
+                  <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
                     Name
                     <input className="field" name="name" defaultValue={t.name} required minLength={2} maxLength={120} autoComplete="off" />
                   </label>
-                  <label className="flex flex-col gap-1 text-xs text-muted">
+                  <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
                     Relation
                     <input className="field" name="relation" defaultValue={t.relation} maxLength={60} autoComplete="off" />
                   </label>
-                  <label className="flex flex-col gap-1 text-xs text-muted">
+                  <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
                     Age
                     <input className="field" type="number" name="age" defaultValue={t.age} min={0} max={110} inputMode="numeric" />
                   </label>
@@ -135,17 +135,17 @@ export default async function CustomerPage({ params, searchParams }: { params: P
                 </form>
               );
             })}
-            <form action={addTravellerAction} className="grid grid-cols-[1fr_7rem_4.5rem] items-end gap-2">
+            <form action={addTravellerAction} className="grid grid-cols-[minmax(0,1fr)_6.5rem_4.5rem] items-end gap-2">
               <input type="hidden" name="id" value={c._id} />
-              <label className="flex flex-col gap-1 text-xs text-muted">
+              <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
                 Name
                 <input className="field" name="name" required minLength={2} maxLength={120} autoComplete="off" />
               </label>
-              <label className="flex flex-col gap-1 text-xs text-muted">
+              <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
                 Relation
                 <input className="field" name="relation" maxLength={60} placeholder="Wife" autoComplete="off" />
               </label>
-              <label className="flex flex-col gap-1 text-xs text-muted">
+              <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
                 Age
                 <input className="field" type="number" name="age" min={0} max={110} inputMode="numeric" />
               </label>

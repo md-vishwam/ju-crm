@@ -23,12 +23,13 @@ export async function Header() {
   const user = await currentUser();
   return (
     <header className="bg-navy text-sand">
-      <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-4 px-4 sm:gap-6 sm:px-6">
+      {/* On a phone the links drop to a second row, so none are hidden behind the account buttons. */}
+      <div className="mx-auto flex min-h-14 w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 md:gap-x-6 md:px-6">
         <Link href="/" className="font-display text-xl whitespace-nowrap text-gold">
           JU CRM
         </Link>
         {user && (
-          <nav className="flex flex-1 items-center gap-4 overflow-x-auto text-sm whitespace-nowrap">
+          <nav className="order-last flex w-full items-center gap-4 overflow-x-auto pb-1 text-sm whitespace-nowrap md:order-none md:w-auto md:flex-1 md:pb-0">
             {NAV[user.role].map((n) => (
               <Link key={n.href} href={n.href} className="hover:text-gold">
                 {n.label}
@@ -37,7 +38,7 @@ export async function Header() {
           </nav>
         )}
         {user && (
-          <form action={logout} className="flex items-center gap-3 text-sm">
+          <form action={logout} className="ml-auto flex items-center gap-3 text-sm">
             <Link href="/account" className="whitespace-nowrap text-sand/80 hover:text-gold">
               <span className="hidden sm:inline">{user.name} · </span>Account
             </Link>
