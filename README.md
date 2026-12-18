@@ -11,8 +11,8 @@ sign-ins. The build plan is in `SPEC.md`.
 
 ## Run it on your computer
 
-1. Put the settings in a file called `crm.env.local` in this folder. `.env.example` lists the names.
-   It needs at least `MONGODB_URI` and `SESSION_SECRET`. This file is never committed.
+1. Put the settings in a file called `crm.env.local` (or `.env`) in this folder. `.env.example` lists
+   the names. It needs at least `MONGODB_URI` and `SESSION_SECRET`. These files are never committed.
 2. `npm install`
 3. `npm run db:setup -- --links` once. It makes the indexes and the settings record, adds the people
    named in `SEED_STAFF`, and prints a one-time link for each to choose a password.
@@ -32,13 +32,14 @@ npm run build
 
 ### Sign-in and admin screens against the real database
 
-`scripts/flow-test.mjs` signs in, adds people, changes passwords, saves settings and runs the backup
-and restore scripts, against the database in `crm.env.local`. It uses `@example.invalid` addresses
-and removes everything it made in its last phase.
+`scripts/flow-test.mjs` signs in, adds people, customers and inquiries, moves stages, sets
+follow-ups, changes passwords, saves settings and runs the backup and restore scripts, against the
+database in `crm.env.local`. It uses `@example.invalid` addresses and phone numbers reserved for
+tests, and removes everything it made in its last phase.
 
 ```bash
 npm run build && npx next start -p 3100     # one terminal
-npm run test:flow -- all                    # another terminal
+npm run test:flow -- all                    # another terminal (about 15 minutes)
 npm run test:flow -- z                      # the clean-up alone, if a run was cut short
 ```
 
@@ -54,7 +55,10 @@ npm run test:flow -- z                      # the clean-up alone, if a run was c
 | Problem alerts | Done: an email when an email doesn't go out, a page or action fails on the server, or the nightly check fails. At most one per problem every 6 hours and 12 a day, live site only. Recipients under `/admin/settings`. |
 | Nightly backup (`/admin/backups`) | Done: Vercel Cron (`vercel.json`, about 3am Sydney) calls `/api/cron/nightly` with `CRON_SECRET`. Saves every collection except rate limits and tokens to a private Vercel Blob store, kept 35 days. Back up now and download from the screen. |
 | Private files (`src/lib/files.ts`, `src/lib/file-types.ts`) | Done, not used by a screen yet: files go to the private Blob store (or `.data/files` on a computer); the type is judged from the file's first bytes. |
-| Customers, inquiries, packages, itineraries, quotes, suppliers, follow-ups | Not started. See `SPEC.md`. |
+| Customers (`/customers`) | Done: made with their first inquiry; search by name, phone or email; details; travellers with ages; their inquiries. |
+| Inquiries (`/inquiries`) | Done: one form for the inquiry and its customer, with a warning when the phone or email is already on file; list with search and stage filters; stages including Lost with a reason; next follow-up day; notes and a history of every change. The website form is not built yet. |
+| Follow-ups (`/`) | Done: overdue, due today, waiting on supplier, waiting on customer, our move with no follow-up day, coming up. |
+| Packages, itineraries, quotes, suppliers, the website form | Not started. See `SPEC.md`. |
 
 ## Restore a backup
 

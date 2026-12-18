@@ -1,6 +1,6 @@
 # ju-crm: customer CRM for Journeys Unlimited (build spec)
 
-Status: stage 1 in build. Agreed with Maulik on 18 Dec 2026.
+Status: stage 1 in build. Agreed with Maulik on 18 Dec 2026. Last updated 19 Dec 2026.
 Owner and builder: Maulik. Business owner: Pathik (Journeys Unlimited).
 Users: Pathik and Maulik. Staff only, no outside sign-ups.
 
@@ -56,6 +56,8 @@ Shorter paths:
 
 ### Stage 1: inquiry to approved quote (building now)
 
+Built so far: 1 (except the website form) and 6. Next: 2 (packages), then 3, 4 and 5.
+
 1. **Customers and inquiries.** Travellers with ages. Source (WhatsApp, website, phone, referral), trip type (family visit, wedding, pilgrimage, holiday), destinations (any), tentative dates, departure city, flights needed, budget, next follow-up date, activity log. A warning when the same phone or email inquires again. Inquiries come in by a quick add (for WhatsApp messages) and a form for the website.
 2. **Packages.** Pathik's library by destination, no prices. Upload an existing file or type day by day.
 3. **Itinerary rounds.** Each version sent to the customer, what they asked to change, and each supplier request (who, when sent, when back, their file). Pathik types the JU version, starting from a copy of the last one. Sent versions never change.
@@ -64,6 +66,19 @@ Shorter paths:
 6. **Follow-ups.** Due today, overdue, waiting on supplier, waiting on customer, with days waiting.
 
 Inquiry stages: New → Packages sent → With supplier → With customer → Itinerary agreed → Quote requested → Quote sent → Approved, or Lost with a reason. A hotel-only or group inquiry can skip straight to the quote.
+
+How customers, inquiries and follow-ups work (built 19 Dec 2026):
+
+- **One form adds an inquiry and its customer together.** Name, a phone or an email, and where they want to go are all that is needed. If the phone or email is already on file, the form warns and offers to add the inquiry to that customer, or to add a new customer anyway (families share phones).
+- **Phones are stored one way however they are typed.** `0412 345 678`, `+61 412 345 678` and `61412345678` are the same phone. Numbers with no country code that are not Australian are kept as typed.
+- **Travellers sit on the customer** (name, relation, age and the day the age was given) and are picked per inquiry. Dates of birth and passports wait for stage 2.
+- **Inquiry numbers** run INQ-1001, INQ-1002 and so on.
+- **Any stage can be chosen by hand.** Lost needs a reason: too expensive, booked elsewhere, stopped replying, plans changed, we couldn't do it, other. A closed inquiry can be reopened. Packages, itineraries and quotes will move the stage by themselves once built.
+- **Whose move it is** comes from the stage: New and Itinerary agreed are ours; With supplier and Quote requested wait on the supplier; Packages sent, With customer and Quote sent wait on the customer.
+- **Follow-ups is the home page:** overdue, due today, waiting on supplier, waiting on customer, our move with no follow-up day, and coming up. Days are counted on the Sydney calendar.
+- **Every inquiry keeps a history:** added, stage changes, follow-up days, notes and edits, each with who and when. Nothing in it is edited or removed.
+- **Nothing is deleted from the screens.** An inquiry that is not going ahead is marked Lost. Removing a customer's data on request is done in the database for now.
+- Both roles (admin and staff) can use these screens.
 
 Decisions:
 
@@ -92,15 +107,28 @@ Group departures as their own thing: one itinerary, one price, many customers.
 
 - Next.js 16 (App Router), TypeScript, Tailwind v4, MongoDB driver, zod, vitest. Read `AGENTS.md` before framework work.
 - Repo `md-vishwam/ju-crm`. Pushing `main` deploys on Vercel. Live address: crm.journeysunlimited.au.
-- Database `jucrm` on its own MongoDB Atlas cluster.
+- Database `jucrm` on its own MongoDB Atlas cluster (project and cluster separate from ju-tap's), in Sydney. Network access is open to all addresses, which Vercel needs, so the database password is the only lock.
+- Work happens on a branch. `main` is the live site: merge only what has passed the tests.
 - Email through Resend from operations@journeysunlimited.au. Every email is logged; ones that did not go out are kept in full under Admin › Emails.
 - Problem alerts by email to maulik@journeysunlimited.au (Settings › Problem alerts).
 - Nightly backup to a private Vercel Blob store, kept 35 days. Uploaded files live in the same store.
 - Screen text is plain, with no jargon.
 
-## 7. Still to set up (Maulik)
+## 7. Go-live list
 
-- A database user `ju-crm` limited to reading and writing `jucrm`, for the live site.
-- The Vercel project, with its settings (see `.env.example`) and a private Blob store.
-- The CNAME for crm.journeysunlimited.au.
-- From Pathik: two of his packages, one supplier itinerary, one supplier quote and one quote as he sends it today.
+Maulik asked (19 Dec 2026) for these to wait until every stage 1 feature is built. Do them then, in this order.
+
+1. **A database user `ju-crm`** limited to reading and writing `jucrm`, with a long random password. Put it in Vercel's `MONGODB_URI`. Until then the live site and the Mac use `maulik_db_user`, an admin for the whole cluster.
+2. **Vercel settings** (names in `.env.example`): `RESEND_API_KEY`, `EMAIL_FROM=operations@journeysunlimited.au`, `CRON_SECRET`, `ALERT_EMAIL`, `APP_URL`. `MONGODB_URI` and `SESSION_SECRET` are already there.
+3. **A private Blob store** connected to the Vercel project, for the nightly backup and uploaded files.
+4. **The address** crm.journeysunlimited.au: add it to the Vercel project, then the CNAME in GoDaddy.
+5. **The first people:** Pathik and Maulik as admins (`SEED_STAFF`, then `npm run db:seed`). Each chooses a password from an emailed link.
+6. **Check on the live site:** sign in with a real emailed code, send a test alert, press "Back up now" and download it, confirm operations@ is a mailbox Pathik reads.
+7. **Tidy:** remove `MONGODB_USERNAME` and `MONGODB_PASSWORD` from `crm.env.local` (nothing reads them).
+
+Open questions:
+
+- The Vercel project is live at ju-crm.vercel.app but is not in the team that holds ju-tap, as far as Claude's Vercel connection can see. Move it, or leave it where it is?
+- Claude's MongoDB Atlas connection is switched off for the organisation. Recommended to leave it off: the database is reached through Maulik's Mac for testing.
+
+Still needed from Pathik: two of his packages, one supplier itinerary, one supplier quote and one quote as he sends it today, for the JU layout.
