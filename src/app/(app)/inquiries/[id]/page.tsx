@@ -77,9 +77,10 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
 
       <Notes note={one(sp.note)} error={one(sp.error)} />
 
+      {/* On a phone the order is: the trip, then the follow-up and stage, then the history. */}
       <div className="grid gap-5 lg:grid-cols-3">
-        <div className="flex flex-col gap-5 lg:col-span-2">
-          <section className="rounded-2xl border border-line bg-card p-5">
+        <div className="contents lg:col-span-2 lg:flex lg:flex-col lg:gap-5">
+          <section className="order-1 min-w-0 rounded-2xl border border-line bg-card p-5 lg:order-none">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h2 className="font-display text-xl text-navy">
                 <Link href={`/customers/${customer._id}`} className="underline">
@@ -125,7 +126,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
             )}
           </section>
 
-          <section className="rounded-2xl border border-line bg-card p-5">
+          <section className="order-3 min-w-0 rounded-2xl border border-line bg-card p-5 lg:order-none">
             <h2 className="font-display text-xl text-navy">History</h2>
             <form action={addNoteAction} className="mt-3 flex flex-col gap-2">
               <input type="hidden" name="id" value={i._id} />
@@ -152,7 +153,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
           </section>
         </div>
 
-        <div className="flex flex-col gap-5">
+        <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-none">
           <section className="rounded-2xl border border-line bg-card p-5">
             <h2 className="font-display text-xl text-navy">Next follow-up</h2>
             {open ? (
