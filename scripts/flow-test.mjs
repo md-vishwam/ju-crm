@@ -447,7 +447,8 @@ const PHASES = {
     const byDigits = await admin.get("/customers?q=0491570006");
     check("Customers finds both people who share the phone", byDigits.text.includes("Test Asha Example") && byDigits.text.includes("Test Ravi Example"));
     const missing = [await admin.get("/customers/000000000000000000000000"), await admin.get("/inquiries/000000000000000000000000"), await admin.get("/inquiries/not-an-id")];
-    check("a customer or inquiry that does not exist gives the not-found page", missing.every((m) => m.text.includes("We couldn't find that")), missing.map((m) => m.text.slice(-120)).join(" | "));
+    // The "We couldn't find that" message is drawn by JavaScript; without it the page carries this marker and no record.
+    check("a customer or inquiry that does not exist is answered as not found", missing.every((m) => m.html.includes("NEXT_HTTP_ERROR_FALLBACK;404") && !m.text.includes("Test Asha")), missing.map((m) => m.text.slice(-120)).join(" | "));
   },
 
   // ------------------------------------------------------------ change password
