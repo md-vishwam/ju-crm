@@ -1,0 +1,25 @@
+import { existsSync } from "node:fs";
+import type { NextConfig } from "next";
+
+// On a developer's computer the settings live in crm.env.local (never committed). Next.js only reads
+// .env files by itself, so load this one here. On Vercel the settings come from the project.
+if (!process.env.VERCEL && existsSync("crm.env.local")) process.loadEnvFile("crm.env.local");
+
+const nextConfig: NextConfig = {
+  cacheComponents: true,
+  partialPrefetching: true,
+  experimental: {
+    // Files are uploaded through server actions (up to 4 MB each; Vercel caps a request at 4.5 MB).
+    serverActions: { bodySizeLimit: "5mb" },
+  },
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
+      },
+    },
+  },
+};
+
+export default nextConfig;

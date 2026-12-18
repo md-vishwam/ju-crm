@@ -1,0 +1,47 @@
+import { attachDatabasePool } from "@vercel/functions";
+import { MongoClient, type Collection, type Db } from "mongodb";
+import type { OutboxDoc, RateLimitDoc, SettingsDoc, TokenDoc, UserDoc } from "./types";
+
+/**
+ * One MongoDB client per process. The connection string comes from MONGODB_URI
+ * and is never sent to the browser. Used by the app and by the scripts.
+ */
+const globalForMongo = globalThis as unknown as { _jucrmMongo?: Promise<MongoClient> };
+
+export function getClient(): Promise<MongoClient> {
+  const uri = process.env.MONGODB_URI?.trim();
+  if (!uri) throw new Error("MONGODB_URI is not set. Put it in crm.env.local (see .env.example).");
+  if (!globalForMongo._jucrmMongo) {
+    // Short idle and selection times: Vercel suspends idle functions, and a connection left open across a
+    // suspension can hang. attachDatabasePool closes idle connections before the function suspends.
+    const client = new MongoClient(uri, { appName: "ju-crm", maxPoolSize: 10, compressors: ["zlib"], maxIdleTimeMS: 5000, serverSelectionTimeoutMS: 10000 });
+    attachDatabasePool(client);
+    globalForMongo._jucrmMongo = client.connect().catch((e) => {
+      // Don't keep a failed client: the next request starts a fresh one.
+      globalForMongo._jucrmMongo = undefined;
+      throw e;
+    });
+  }
+  return globalForMongo._jucrmMongo;
+}
+
+export async function getDb(): Promise<Db> {
+  return (await getClient()).db(dbName());
+}
+
+export async function collections() {
+  const db = await getDb();
+  const c = <T extends { _id: string }>(name: string): Collection<T> => db.collection<T>(name);
+  return {
+    db,
+    users: c<UserDoc>("users"),
+    settings: c<SettingsDoc>("settings"),
+    counters: c<{ _id: string; seq: number }>("counters"),
+    tokens: c<TokenDoc>("tokens"),
+    rateLimits: c<RateLimitDoc>("rate_limits"),
+    outbox: c<OutboxDoc>("outbox"),
+  };
+}
+
+/** The database name, with stray spaces from pasted settings removed. */
+export const dbName = () => process.env.MONGODB_DB?.trim() || "jucrm";

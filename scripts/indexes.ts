@@ -1,0 +1,22 @@
+import "./env";
+import { collections, getClient } from "../src/lib/db";
+
+async function main() {
+  const c = await collections();
+  await c.users.createIndex({ email: 1 }, { unique: true });
+  // Expired links and rate-limit windows delete themselves.
+  await c.tokens.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await c.tokens.createIndex({ userId: 1, type: 1 });
+  await c.rateLimits.createIndex({ resetAt: 1 }, { expireAfterSeconds: 0 });
+  await c.outbox.createIndex({ createdAt: -1 });
+
+  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox })) {
+    console.log(name.padEnd(12), (await col.indexes()).map((i) => i.name).join(", "));
+  }
+  await (await getClient()).close();
+}
+
+main().catch((e) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

@@ -2,17 +2,64 @@
 
 Customer CRM for Journeys Unlimited. Staff only.
 
-It is a separate app from ju-tap (the B2B quote builder): its own repo, its own database and its own sign-ins.
+It is a separate app from ju-tap (the B2B quote builder): its own repo, its own database and its own
+sign-ins. The build plan is in `SPEC.md`.
 
 - Live address: crm.journeysunlimited.au (not live yet)
 - Stack: Next.js 16 (App Router), TypeScript, Tailwind v4, MongoDB, zod, vitest
 - Deploys: pushing `main` deploys on Vercel
 
-The build plan is in `SPEC.md`.
+## Run it on your computer
 
-## Running it on your computer
-
-1. Put the database sign-in in a file called `crm.env.local` in this folder. Copy `.env.example` for the names. This file is never committed.
+1. Put the settings in a file called `crm.env.local` in this folder. `.env.example` lists the names.
+   It needs at least `MONGODB_URI` and `SESSION_SECRET`. This file is never committed.
 2. `npm install`
-3. `npm run db:setup` once, to create the indexes and the first sign-ins.
-4. `npm run dev`
+3. `npm run db:setup -- --links` once. It makes the indexes and the settings record, adds the people
+   named in `SEED_STAFF`, and prints a one-time link for each to choose a password.
+4. `npm run dev`, then open http://localhost:3000
+
+With no `RESEND_API_KEY` nothing is emailed: each email is kept under Admin › Emails, and the
+sign-in code is printed in the terminal where `npm run dev` is running.
+
+## Checks
+
+```bash
+npm test            # unit tests
+npm run typecheck
+npm run lint
+npm run build
+```
+
+## What is built so far
+
+| Area | State |
+|---|---|
+| Sign-in | Done: email and password, then a 6-digit code by email at every sign-in. Signed session cookie, checked against the person's record on every request. |
+| People (`/admin/people`) | Done: an admin adds a person, who chooses a password from an emailed link. Send the invitation again, change role, remove access or give it back. Nobody can sign up. |
+| Passwords | Done: forgot and reset by emailed link, change password (`/account`). A new password signs the person out everywhere else. |
+| Rate limits | Done: sign-in, sign-in codes, password reset and change. Kept in MongoDB, so they hold across servers. |
+| Emails (Resend) | Done: invitation, password reset, sign-in code. Every email is logged under `/admin/emails`. |
+| Problem alerts | Done: an email when an email doesn't go out, a page or action fails on the server, or the nightly check fails. At most one per problem every 6 hours and 12 a day, live site only. Recipients under `/admin/settings`. |
+| Nightly backup (`/admin/backups`) | Done: Vercel Cron (`vercel.json`, about 3am Sydney) calls `/api/cron/nightly` with `CRON_SECRET`. Saves every collection except rate limits and tokens to a private Vercel Blob store, kept 35 days. Back up now and download from the screen. |
+| Private files (`src/lib/files.ts`, `src/lib/file-types.ts`) | Done, not used by a screen yet: files go to the private Blob store (or `.data/files` on a computer); the type is judged from the file's first bytes. |
+| Customers, inquiries, packages, itineraries, quotes, suppliers, follow-ups | Not started. See `SPEC.md`. |
+
+## Restore a backup
+
+```bash
+npm run db:restore -- --file ju-crm-2026-12-20.json.gz                              # shows what is in it
+npm run db:restore -- --file ju-crm-2026-12-20.json.gz --into jucrm_restored --yes  # into a new database
+npm run db:restore -- --file ju-crm-2026-12-20.json.gz --into jucrm --replace --yes # over the live one
+```
+
+`npm run db:backup` writes a backup file here, in the same format.
+
+## Notes
+
+- **Next.js 16.** Cache Components is on, so anything that reads the session or the database sits
+  under a `<Suspense>` boundary (the root layout provides one). Read `AGENTS.md` before changing
+  framework code.
+- **Settings file.** Next.js only reads `.env` files by itself, so `next.config.ts` loads
+  `crm.env.local` when it is there. The scripts load it through `scripts/env.ts`.
+- **Copied from ju-tap, not shared.** Sign-in, sessions, email, alerts, backup, files and the look
+  started as copies of ju-tap's code. A fix in one app does not reach the other by itself.
