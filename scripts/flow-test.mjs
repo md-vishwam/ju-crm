@@ -319,7 +319,11 @@ const PHASES = {
 
   // ------------------------------------------------------------ sign out, and the limits on guessing
   async g() {
+    const me = await person(ADMIN);
+    // The earlier phases used up the test admin's sign-in tries for this quarter hour. Start a fresh count.
+    await col("rate_limits").deleteMany({ _id: { $in: [`login-email:${ADMIN}`, `signin-code:${me._id}`] } });
     const admin = new Browser("admin");
+    if ((await admin.get("/")).path !== "/") await signIn(admin, ADMIN, state.pw.three);
     const out = await admin.submit("/", "Sign out");
     check("Sign out ends the session", out.path === "/login" && (await admin.get("/")).path === "/login", out.path);
     const hammer = new Browser("hammer");
@@ -342,7 +346,8 @@ const PHASES = {
       outbox: (await col("outbox").deleteMany({ to: TEST_EMAIL })).deletedCount,
       rate_limits: (
         await col("rate_limits").deleteMany({
-          $or: [{ _id: /example\.invalid$/ }, { _id: /^(login|forgot)-ip:/ }, { _id: { $in: ids.flatMap((i) => [`signin-code:${i}`, `signin-resend:${i}`, `change-password:${i}`]) } }],
+          // Counters for the test addresses, for this computer's own address, and for the test people.
+          $or: [{ _id: /example\.invalid$/ }, { _id: /^(login|forgot)-ip:(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1|unknown)$/ }, { _id: { $in: ids.flatMap((i) => [`signin-code:${i}`, `signin-resend:${i}`, `change-password:${i}`]) } }],
         })
       ).deletedCount,
       users: (await col("users").deleteMany({ _id: { $in: ids } })).deletedCount,
@@ -375,6 +380,7 @@ if (!wanted.every((p) => p in PHASES)) {
 let failures = 0;
 for (phase of wanted) {
   console.log(`\n== phase ${phase}`);
+  state.results = state.results.filter((r) => r.phase !== phase); // a phase run again replaces its earlier results
   try {
     failures += (await PHASES[phase]()) ?? 0;
   } catch (e) {
