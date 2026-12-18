@@ -30,6 +30,18 @@ npm run lint
 npm run build
 ```
 
+### Sign-in and admin screens against the real database
+
+`scripts/flow-test.mjs` signs in, adds people, changes passwords, saves settings and runs the backup
+and restore scripts, against the database in `crm.env.local`. It uses `@example.invalid` addresses
+and removes everything it made in its last phase.
+
+```bash
+npm run build && npx next start -p 3100     # one terminal
+npm run test:flow -- all                    # another terminal
+npm run test:flow -- z                      # the clean-up alone, if a run was cut short
+```
+
 ## What is built so far
 
 | Area | State |

@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cancelSignin, resendSigninCode, verifySigninCode } from "@/app/(app)/actions";
 import { one } from "@/components/ui";
 import { currentUser, HOME } from "@/lib/auth";
@@ -17,6 +18,8 @@ const hint = (email: string) => {
 };
 
 export default async function SigninCodePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Looking the code up compares its expiry with the time now, so this page is always built per request.
+  await connection();
   const user = await currentUser();
   if (user) redirect(HOME);
   const pending = await pendingSignin();

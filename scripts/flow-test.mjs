@@ -1,0 +1,378 @@
+/**
+ * End-to-end check of sign-in and the admin screens, against the real database.
+ *
+ * It drives the pages the way a browser with JavaScript off would: it reads each form and posts it
+ * back. Emails are not sent on a computer with no email key, so links and codes are read from the
+ * outbox. Everything it makes uses @example.invalid addresses and is removed by the last phase.
+ *
+ *   npm run build && npx next start -p 3100        # in one terminal
+ *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d e f g, then z
+ *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
+ *
+ * Phases run in order and pass sign-in cookies and passwords to each other through
+ * .data/flow-test-state.json (never committed). Start with an empty set of test people: run z first
+ * if an earlier run was cut short.
+ */
+import { MongoClient } from "mongodb";
+import { createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+for (const f of ["crm.env.local", ".env.local", ".env"]) if (existsSync(f)) process.loadEnvFile(f);
+
+const BASE = (process.env.FLOW_TEST_URL || "http://localhost:3100").replace(/\/+$/, "");
+const ADMIN = "test-admin@example.invalid";
+const STAFF = "test-staff@example.invalid";
+const TEST_EMAIL = /@example\.invalid$/;
+const RESTORE_DB = "jucrm_restore_test";
+const BACKUP_FILE = path.join(tmpdir(), "ju-crm-flow-test.json.gz");
+const STATE_FILE = path.resolve(".data/flow-test-state.json");
+const ALERT_TO = "maulik@journeysunlimited.au";
+
+const pw = () => `Test-${randomBytes(9).toString("base64url")}`;
+const state = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : { pw: { one: pw(), two: pw(), three: pw(), staff: pw() }, cookies: {}, results: [] };
+const saveState = () => {
+  mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+  writeFileSync(STATE_FILE, JSON.stringify(state));
+};
+
+const client = new MongoClient(process.env.MONGODB_URI.trim(), { serverSelectionTimeoutMS: 15000 });
+await client.connect();
+const dbName = process.env.MONGODB_DB?.trim() || "jucrm";
+const db = client.db(dbName);
+const col = (n) => db.collection(n);
+const sha = (t) => createHash("sha256").update(t).digest("hex");
+
+let phase = "";
+const check = (name, ok, detail = "") => {
+  state.results.push({ phase, name, ok: !!ok });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? `  [${String(detail).slice(0, 240)}]` : ""}`);
+};
+
+const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([A-Za-z_:$][\w:$.-]*)(?:="([^"]*)")?/g)].map((m) => [m[1].toLowerCase(), unesc(m[2] ?? "")]));
+const textOf = (html) => unesc(html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
+
+/** A browser with JavaScript off: keeps cookies, follows redirects, fills and posts forms. */
+class Browser {
+  constructor(name) {
+    this.name = name;
+    this.cookies = new Map(Object.entries(state.cookies[name] ?? {}));
+  }
+  save() {
+    state.cookies[this.name] = Object.fromEntries(this.cookies);
+    saveState();
+  }
+  header() {
+    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+  }
+  store(res) {
+    for (const c of res.headers.getSetCookie()) {
+      const pair = c.split(";")[0];
+      const i = pair.indexOf("=");
+      const name = pair.slice(0, i);
+      const value = pair.slice(i + 1);
+      if (!value || /max-age=0/i.test(c) || /expires=Thu, 01 Jan 1970/i.test(c)) this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+    this.save();
+  }
+  async follow(res, hops = []) {
+    this.store(res);
+    if (res.status >= 300 && res.status < 400 && hops.length < 6) {
+      const loc = new URL(res.headers.get("location"), BASE);
+      await res.arrayBuffer();
+      return this.follow(await fetch(loc, { headers: { cookie: this.header() }, redirect: "manual" }), [...hops, loc.pathname + loc.search]);
+    }
+    const html = await res.text();
+    return { status: res.status, html, text: textOf(html), hops };
+  }
+  async get(p) {
+    const r = await this.follow(await fetch(BASE + p, { headers: { cookie: this.header() }, redirect: "manual" }));
+    return { ...r, path: r.hops.at(-1) ?? p };
+  }
+  /** Finds the form on the page whose HTML contains `marker`, fills it in and posts it. */
+  async submit(p, marker, fields = {}, button) {
+    const page = await this.get(p);
+    const forms = [...page.html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/g)].map((m) => m[0]);
+    const form = forms.find((f) => f.includes(marker));
+    if (!form) throw new Error(`No form containing ${marker} on ${p} (landed on ${page.path}, ${forms.length} forms there)`);
+    const body = new FormData();
+    for (const m of form.matchAll(/<input\b[^>]*>/g)) {
+      const a = attrs(m[0]);
+      if (a.type === "hidden" && a.name) body.append(a.name, a.value ?? "");
+    }
+    for (const m of form.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+      const a = attrs(m[1]);
+      const chosen = [...m[2].matchAll(/<option\b([^>]*)>/g)].map((o) => attrs(o[1]));
+      const pick = chosen.find((o) => "selected" in o) ?? chosen[0];
+      if (a.name && !(a.name in fields)) body.append(a.name, pick?.value ?? "");
+    }
+    if (button) {
+      const b = [...form.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].find((m) => m[2].includes(button));
+      if (!b) throw new Error(`No button "${button}" in the form on ${p}`);
+      const a = attrs(b[1]);
+      if (a.name) body.append(a.name, a.value ?? "");
+    }
+    for (const [k, v] of Object.entries(fields)) body.set(k, v);
+    const res = await fetch(BASE + page.path, { method: "POST", body, headers: { cookie: this.header(), origin: BASE }, redirect: "manual" });
+    const r = await this.follow(res);
+    return { ...r, path: r.hops.at(-1) ?? page.path };
+  }
+}
+
+const lastEmail = async (to, kind) => (await col("outbox").find({ to, kind }).sort({ createdAt: -1 }).limit(1).toArray())[0];
+const linkToken = (mail) => /\/reset\?token=([A-Za-z0-9_-]+)/.exec(mail?.text ?? "")?.[1];
+const codeOf = (mail) => /^(\d{6}) is your/.exec(mail?.subject ?? "")?.[1];
+const person = (email) => col("users").findOne({ email });
+const run = (...args) => execFileSync("npm", ["run", "-s", ...args], { encoding: "utf8", stdio: "pipe" });
+
+/** Password, then the emailed code. */
+async function signIn(b, email, password) {
+  const r1 = await b.submit("/login", 'name="password"', { email, password });
+  if (!r1.path.startsWith("/login/code")) return { step: "password", r: r1 };
+  const r2 = await b.submit("/login/code", 'name="code"', { code: codeOf(await lastEmail(email, "signin_code")) });
+  return { step: "code", r: r2 };
+}
+
+const PHASES = {
+  // ------------------------------------------------------------ plumbing, invitation, first sign-in
+  async a() {
+    const health = await (await fetch(BASE + "/api/health")).json();
+    check("health: database reachable, session secret set", health.database === "reachable" && health.sessionSecretSet && health.databaseNameLooksRight, JSON.stringify(health));
+    const anon = new Browser("anon");
+    const home = await anon.get("/");
+    check("not signed in: home sends you to the sign-in page", home.path === "/login" && home.text.includes("Sign in"), home.path);
+    check("not signed in: People sends you to the sign-in page", (await anon.get("/admin/people")).path === "/login");
+    check("nightly job refuses a caller without the secret", (await fetch(BASE + "/api/cron/nightly")).status === 401);
+    const dl = await fetch(BASE + "/admin/backups/file?name=backups/x.json.gz", { redirect: "manual" });
+    check("backup download refuses a caller who is not signed in", dl.status >= 300 && dl.status < 400, dl.status);
+
+    // The first person, as `npm run db:seed` adds them: invited, no password.
+    await col("users").insertOne({ _id: randomBytes(12).toString("hex"), email: ADMIN, name: "Test Admin", role: "admin", status: "invited", sessionVersion: 0, createdAt: new Date() });
+    const me = await person(ADMIN);
+    const invite = randomBytes(32).toString("base64url");
+    await col("tokens").insertOne({ _id: sha(invite), type: "invite", userId: me._id, createdAt: new Date(), expiresAt: new Date(Date.now() + 3600_000) });
+
+    const early = await anon.submit("/login", 'name="password"', { email: ADMIN, password: state.pw.one });
+    check("an invited person can't sign in before choosing a password", early.path.startsWith("/login?error=1"), early.path);
+    const welcome = await anon.get(`/reset?token=${invite}`);
+    check("the invitation link opens the welcome page for that email", welcome.text.includes("Welcome") && welcome.text.includes(ADMIN), welcome.text.slice(0, 200));
+    const mismatch = await anon.submit(`/reset?token=${invite}`, 'name="confirm"', { password: state.pw.one, confirm: state.pw.one + "x" });
+    check("two different passwords are refused", mismatch.text.includes("passwords don't match"), mismatch.text.slice(0, 300));
+    const short = await anon.submit(`/reset?token=${invite}`, 'name="confirm"', { password: "short", confirm: "short" });
+    check("a short password is refused", short.text.includes("at least 10 characters"), short.text.slice(0, 300));
+    const set = await anon.submit(`/reset?token=${invite}`, 'name="confirm"', { password: state.pw.one, confirm: state.pw.one });
+    const after = await person(ADMIN);
+    check("choosing a password activates the account, and the password is stored hashed", set.path.startsWith("/login?reset=1") && after.status === "active" && /^\$2[aby]\$12\$/.test(after.passwordHash ?? ""), set.path);
+    check("the invitation link works only once", (await anon.get(`/reset?token=${invite}`)).text.includes("expired or was already used"));
+
+    const admin = new Browser("admin");
+    const wrong = await admin.submit("/login", 'name="password"', { email: ADMIN, password: "not-the-password" });
+    check("a wrong password is refused", wrong.path.startsWith("/login?error=1") && wrong.text.includes("do not match"), wrong.path);
+    const unknown = await admin.submit("/login", 'name="password"', { email: "nobody@example.invalid", password: state.pw.one });
+    check("an unknown email gets the same answer as a wrong password", unknown.path.startsWith("/login?error=1"), unknown.path);
+    const step1 = await admin.submit("/login", 'name="password"', { email: ADMIN, password: state.pw.one });
+    check("the right password leads to the code page, not in", step1.path.startsWith("/login/code") && step1.text.includes("6-digit code") && !admin.cookies.has("jucrm_session"), step1.path);
+    check("the code page hides most of the email address", step1.text.includes("te•••n@example.invalid") && !step1.text.includes(ADMIN), step1.text.slice(0, 200));
+    check("the code page has no 'trust this browser' box", !/trust/i.test(step1.html));
+    const mail1 = await lastEmail(ADMIN, "signin_code");
+    check("the sign-in code email is logged", ["not_sent", "sent"].includes(mail1?.status) && !!codeOf(mail1), mail1?.status);
+    const stillOut = await admin.get("/");
+    check("with the password but no code you are still signed out", stillOut.path === "/login", stillOut.path);
+    const realCode = codeOf(mail1);
+    const wrongCode = await admin.submit("/login/code", 'name="code"', { code: realCode === "000000" ? "111111" : "000000" });
+    check("a wrong code is refused", wrongCode.path.startsWith("/login/code?error=wrong"), wrongCode.path);
+    const resend = await admin.submit("/login/code", "Send a new code");
+    const mail2 = await lastEmail(ADMIN, "signin_code");
+    check("'Send a new code' emails a new code", resend.path.startsWith("/login/code?sent=1") && String(mail2._id) !== String(mail1._id), resend.path);
+    if (codeOf(mail2) !== realCode) {
+      const old = await admin.submit("/login/code", 'name="code"', { code: realCode });
+      check("the earlier code no longer works", old.path.startsWith("/login/code?error=wrong"), old.path);
+    }
+    const good = await admin.submit("/login/code", 'name="code"', { code: codeOf(mail2) });
+    check("the right code signs you in", good.path === "/" && good.text.includes("Hello Test") && admin.cookies.has("jucrm_session"), good.path + " " + good.text.slice(0, 120));
+    check("the header shows the admin screens", ["People", "Emails", "Backups", "Settings", "Sign out"].every((w) => good.text.includes(w)));
+    check("the used code can't be used again", !(await col("tokens").findOne({ userId: me._id, type: "signin", usedAt: { $exists: false } })));
+  },
+
+  // ------------------------------------------------------------ people: add a person, what staff can see
+  async b() {
+    const admin = new Browser("admin");
+    const people = await admin.get("/admin/people");
+    check("People lists you, marked (you), with no way to remove yourself", people.text.includes("Test Admin (you)") && !people.html.includes("Remove access"), people.text.slice(0, 300));
+    const bad = await admin.submit("/admin/people", 'name="email"', { name: "X", email: "not-an-email", role: "staff" });
+    check("adding a person with a bad email is refused", bad.text.includes("Check the form"), bad.path);
+    const inv = await admin.submit("/admin/people", 'name="email"', { name: "Test Staff", email: "Test-Staff@Example.invalid", role: "staff" });
+    const staffDoc = await person(STAFF);
+    check("adding a person sends an invitation; the email is stored in lower case", inv.text.includes("Invitation sent to " + STAFF) && staffDoc?.status === "invited" && staffDoc?.role === "staff", inv.text.slice(0, 300));
+    const dup = await admin.submit("/admin/people", 'name="email"', { name: "Test Staff", email: STAFF, role: "staff" });
+    check("the same email can't be added twice", dup.text.includes("already has an account"), dup.text.slice(0, 300));
+    const invMail1 = await lastEmail(STAFF, "invite");
+    const again = await admin.submit("/admin/people", "Send invitation again");
+    const invMail2 = await lastEmail(STAFF, "invite");
+    check("'Send invitation again' sends a new link", again.text.includes("new invitation") && !!linkToken(invMail2) && linkToken(invMail2) !== linkToken(invMail1), again.text.slice(0, 200));
+    const staff = new Browser("staff");
+    check("the earlier invitation link no longer works", (await staff.get(`/reset?token=${linkToken(invMail1)}`)).text.includes("expired or was already used"));
+    await staff.submit(`/reset?token=${linkToken(invMail2)}`, 'name="confirm"', { password: state.pw.staff, confirm: state.pw.staff });
+    const sIn = await signIn(staff, STAFF, state.pw.staff);
+    check("the new person can sign in (password, then code)", sIn.step === "code" && sIn.r.path === "/" && sIn.r.text.includes("Hello Test"), sIn.r.path);
+    check("staff see no admin screens in the header", !sIn.r.text.includes("People") && !sIn.r.text.includes("Backups"), sIn.r.text.slice(0, 200));
+    const blocked = [];
+    for (const p of ["/admin/people", "/admin/emails", "/admin/backups", "/admin/settings", "/admin/backups/file?name=backups/x.json.gz"]) blocked.push((await staff.get(p)).path);
+    check("staff are turned away from every admin screen and from backup downloads", blocked.every((p) => p === "/"), blocked.join(" "));
+  },
+
+  // ------------------------------------------------------------ people: roles and access
+  async c() {
+    const admin = new Browser("admin");
+    const staff = new Browser("staff");
+    const staffDoc = await person(STAFF);
+    const promote = await admin.submit("/admin/people", `value="${staffDoc._id}"`, { role: "admin" }, "Change");
+    check("changing a role works and signs that person out", promote.text.includes("Role changed to Admin") && (await person(STAFF)).role === "admin" && (await staff.get("/")).path === "/login", promote.text.slice(0, 200));
+    const sIn = await signIn(staff, STAFF, state.pw.staff);
+    check("after signing in again the new admin sees People", sIn.r.path === "/" && (await staff.get("/admin/people")).path === "/admin/people");
+    const removed = await admin.submit("/admin/people", "Remove access");
+    check("removing access closes the account and signs the person out at once", removed.text.includes("Access removed") && (await person(STAFF)).status === "disabled" && (await staff.get("/")).path === "/login", removed.text.slice(0, 200));
+    const closed = await staff.submit("/login", 'name="password"', { email: STAFF, password: state.pw.staff });
+    check("a person with no access can't sign in", closed.path.startsWith("/login?error=1"), closed.path);
+    const back = await admin.submit("/admin/people", "Give access back");
+    check("'Give access back' reopens the account", back.text.includes("Access given back") && (await person(STAFF)).status === "active");
+  },
+
+  // ------------------------------------------------------------ emails, settings, backups, and the backup scripts
+  async d() {
+    const admin = new Browser("admin");
+    const me = await person(ADMIN);
+    const emails = await admin.get("/admin/emails");
+    check("Emails lists the sign-in codes and invitations", emails.text.includes("sign-in code") && emails.text.includes("You're invited"), emails.text.slice(0, 200));
+    const settings = await admin.get("/admin/settings");
+    check("Settings shows who gets problem alerts", settings.html.includes(`value="${ALERT_TO}"`), settings.text.slice(0, 200));
+    const badSave = await admin.submit("/admin/settings", 'name="alertEmails"', { alertEmails: "not-an-address" });
+    check("a bad alert address is refused", badSave.text.includes("not an email address"), badSave.text.slice(0, 300));
+    const save = await admin.submit("/admin/settings", 'name="alertEmails"', { alertEmails: `Test-Alerts@Example.invalid, ${ALERT_TO}` });
+    const s = await col("settings").findOne({ _id: "settings" });
+    check("saving alert addresses works and records who saved", save.text.includes("who gets problem alerts") && s.alertEmails.join() === `test-alerts@example.invalid,${ALERT_TO}` && s.updatedBy === me._id, save.text.slice(0, 300));
+    const testAlert = await admin.submit("/admin/settings", 'name="alertEmails"', {}, "Send a test alert");
+    check("'Send a test alert' answers (on a computer: alerts only go out from the live site)", testAlert.text.includes("No test alert went out") || testAlert.text.includes("Test alert sent"), testAlert.text.slice(0, 300));
+    const backups = await admin.get("/admin/backups");
+    check("Backups opens", backups.text.includes("Backups run on the live site only") || backups.text.includes("Back up now"), backups.text.slice(0, 200));
+
+    const out = run("db:backup", "--", "--out", BACKUP_FILE);
+    check("the backup script writes a file with people, settings and emails, and no codes or counters", existsSync(BACKUP_FILE) && /users: 2/.test(out) && /settings: 1/.test(out) && !/tokens|rate_limits/.test(out), out.trim());
+    const peek = run("db:restore", "--", "--file", BACKUP_FILE);
+    check("the restore script shows what is in a backup without restoring", peek.includes("Nothing restored") && peek.includes("users: 2"), peek.trim());
+    run("db:restore", "--", "--file", BACKUP_FILE, "--into", RESTORE_DB, "--yes");
+    const restored = client.db(RESTORE_DB);
+    const rUser = await restored.collection("users").findOne({ email: ADMIN });
+    check("restoring into a new database brings back the same records, dates intact", rUser?._id === me._id && rUser.createdAt instanceof Date && (await restored.collection("users").countDocuments()) === 2 && (await restored.collection("settings").countDocuments()) === 1);
+    let refused = "";
+    try {
+      run("db:restore", "--", "--file", BACKUP_FILE, "--into", RESTORE_DB, "--yes");
+    } catch (e) {
+      refused = String(e.stderr || e.stdout);
+    }
+    check("restore refuses to write over existing records unless told to replace", refused.includes("--replace"), refused.trim());
+  },
+
+  // ------------------------------------------------------------ change password
+  async e() {
+    const admin = new Browser("admin");
+    const account = await admin.get("/account");
+    check("Account shows your name, email and role", account.text.includes(ADMIN) && account.text.includes("Admin") && account.text.includes("Change password"));
+    const wrongCurrent = await admin.submit("/account", 'name="current"', { current: "nope-nope-nope", password: state.pw.two, confirm: state.pw.two });
+    check("changing the password needs the right current password", wrongCurrent.text.includes("current password is not right"), wrongCurrent.text.slice(0, 300));
+    const second = new Browser("second");
+    await signIn(second, ADMIN, state.pw.one);
+    check("a second device is signed in too", (await second.get("/")).path === "/");
+    const changed = await admin.submit("/account", 'name="current"', { current: state.pw.one, password: state.pw.two, confirm: state.pw.two });
+    check("changing the password keeps this device in and signs the other out", changed.text.includes("Password changed") && (await admin.get("/")).path === "/" && (await second.get("/")).path === "/login", changed.text.slice(0, 200));
+  },
+
+  // ------------------------------------------------------------ forgot and reset password
+  async f() {
+    const anon = new Browser("anon");
+    const admin = new Browser("admin");
+    const unknown = await anon.submit("/forgot", 'name="email"', { email: "nobody@example.invalid" });
+    const forgot = await anon.submit("/forgot", 'name="email"', { email: ADMIN });
+    const mail = await lastEmail(ADMIN, "reset");
+    check("forgot password says the same thing for a known and an unknown email", forgot.text.includes("If that email has an account") && unknown.text.includes("If that email has an account"));
+    check("a reset link is emailed for the real account only", !!linkToken(mail) && !(await lastEmail("nobody@example.invalid", "reset")));
+    const done = await anon.submit(`/reset?token=${linkToken(mail)}`, 'name="confirm"', { password: state.pw.three, confirm: state.pw.three });
+    check("the reset link sets a new password and signs every device out", done.path.startsWith("/login?reset=1") && (await admin.get("/")).path === "/login", done.path);
+    const old = await anon.submit("/login", 'name="password"', { email: ADMIN, password: state.pw.two });
+    check("the old password no longer works", old.path.startsWith("/login?error=1"), old.path);
+    const fresh = await signIn(admin, ADMIN, state.pw.three);
+    check("the new password works", fresh.step === "code" && fresh.r.path === "/", fresh.r.path);
+  },
+
+  // ------------------------------------------------------------ sign out, and the limits on guessing
+  async g() {
+    const admin = new Browser("admin");
+    const out = await admin.submit("/", "Sign out");
+    check("Sign out ends the session", out.path === "/login" && (await admin.get("/")).path === "/login", out.path);
+    const hammer = new Browser("hammer");
+    let last = "";
+    for (let i = 0; i < 11; i++) last = (await hammer.submit("/login", 'name="password"', { email: "hammer@example.invalid", password: "x" })).path;
+    check("the 11th sign-in try for one email in 15 minutes is blocked", last.startsWith("/login?error=limit"), last);
+    const locker = new Browser("locker");
+    await locker.submit("/login", 'name="password"', { email: ADMIN, password: state.pw.three });
+    let lock = "";
+    for (let i = 0; i < 6 && !lock.startsWith("/login?error=code-locked"); i++) lock = (await locker.submit("/login/code", 'name="code"', { code: "000001" })).path;
+    check("five wrong codes end that code", lock.startsWith("/login?error=code-locked"), lock);
+  },
+
+  // ------------------------------------------------------------ clean up everything the test made
+  async z() {
+    const users = await col("users").find({ email: TEST_EMAIL }).toArray();
+    const ids = users.map((u) => u._id);
+    const removed = {
+      tokens: (await col("tokens").deleteMany({ userId: { $in: ids } })).deletedCount,
+      outbox: (await col("outbox").deleteMany({ to: TEST_EMAIL })).deletedCount,
+      rate_limits: (
+        await col("rate_limits").deleteMany({
+          $or: [{ _id: /example\.invalid$/ }, { _id: /^(login|forgot)-ip:/ }, { _id: { $in: ids.flatMap((i) => [`signin-code:${i}`, `signin-resend:${i}`, `change-password:${i}`]) } }],
+        })
+      ).deletedCount,
+      users: (await col("users").deleteMany({ _id: { $in: ids } })).deletedCount,
+    };
+    await client.db(RESTORE_DB).dropDatabase();
+    if (existsSync(BACKUP_FILE)) rmSync(BACKUP_FILE);
+    // Settings go back to how the seed leaves them.
+    await col("settings").updateOne({ _id: "settings" }, { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } });
+    console.log("removed:", JSON.stringify(removed));
+    const left = {};
+    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings"]) left[n] = await col(n).countDocuments();
+    const testLeft = (await col("users").countDocuments({ email: TEST_EMAIL })) + (await col("outbox").countDocuments({ to: TEST_EMAIL })) + (await col("rate_limits").countDocuments({ _id: /example\.invalid/ }));
+    const dbs = (await client.db("admin").command({ listDatabases: 1, nameOnly: true })).databases.map((d) => d.name);
+    const s = await col("settings").findOne({ _id: "settings" });
+    check("clean-up: no test people, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
+    check(`clean-up: problem alerts go to ${ALERT_TO} only`, s?.alertEmails?.join() === ALERT_TO && !s.updatedBy, JSON.stringify(s));
+    console.log(`left in ${dbName}:`, JSON.stringify(left), "| databases:", dbs.join(", "));
+    const failed = state.results.filter((r) => !r.ok);
+    console.log(`\n${state.results.length - failed.length} of ${state.results.length} checks passed.${failed.length ? "\nFailed:\n" + failed.map((f) => `  (${f.phase}) ${f.name}`).join("\n") : ""}`);
+    if (existsSync(STATE_FILE)) rmSync(STATE_FILE);
+    return failed.length;
+  },
+};
+
+const wanted = process.argv[2] === "all" ? Object.keys(PHASES) : [process.argv[2]];
+if (!wanted.every((p) => p in PHASES)) {
+  console.error("Say which phase: a b c d e f g z, or all.");
+  process.exit(2);
+}
+let failures = 0;
+for (phase of wanted) {
+  console.log(`\n== phase ${phase}`);
+  try {
+    failures += (await PHASES[phase]()) ?? 0;
+  } catch (e) {
+    check(`phase ${phase} ran to the end`, false, e.stack ?? e.message);
+  }
+  if (phase !== "z") saveState();
+}
+await client.close();
+process.exit(failures || state.results.some((r) => !r.ok) ? 1 : 0);

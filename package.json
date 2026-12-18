@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:flow": "node scripts/flow-test.mjs",
     "typecheck": "tsc --noEmit",
     "db:indexes": "tsx scripts/indexes.ts",
     "db:seed": "tsx scripts/seed.ts",
