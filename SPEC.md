@@ -56,13 +56,13 @@ Shorter paths:
 
 ### Stage 1: inquiry to approved quote (building now)
 
-Built so far: 1 (except the website form), 2 and 6, plus the supplier list. Next: 3 (itinerary rounds), then 4 and 5.
+Built so far: 1 (except the website form), 2, 3 and 6, plus the supplier list. Next: 4 (prices on a quote), then 5 (the customer link), then the website form.
 
 1. **Customers and inquiries.** Travellers with ages. Source (WhatsApp, website, phone, referral), trip type (family visit, wedding, pilgrimage, holiday), destinations (any), tentative dates, departure city, flights needed, budget, next follow-up date, activity log. A warning when the same phone or email inquires again. Inquiries come in by a quick add (for WhatsApp messages) and a form for the website.
 2. **Packages.** Pathik's library by destination, no prices. Upload an existing file or type day by day.
-3. **Itinerary rounds.** Each version sent to the customer, what they asked to change, and each supplier request (who, when sent, when back, their file). Pathik types the JU version, starting from a copy of the last one. Sent versions never change.
-4. **Quote.** Supplier lines in the supplier's currency, the exchange rate Pathik enters, one markup on the whole quote, one AUD total for the customer.
-5. **Sending.** A private link where the customer approves or asks for changes, a PDF, and email from operations@journeysunlimited.au.
+3. **Rounds.** Each supplier request (who, for an itinerary or a price, when sent, when back, their file) and each version made for the customer (the Journeys Unlimited file, when sent, what they said). Sent versions never change.
+4. **Prices on a quote.** A quote is a version with prices. It has one or more options (hotel grades, say), each with a price per person in the currency the customer will pay in (AUD unless they pay from India in INR) and the number of people. Staff only: the supplier's amount and currency, the exchange rate Pathik enters, and a markup percentage. The CRM works out a suggested price per person; Pathik can type over it and sees the margin he ends up with.
+5. **Sending.** A private link that shows the Journeys Unlimited file and the options, where the customer approves one option or asks for changes; and email from operations@journeysunlimited.au. The PDF is the file Pathik uploaded.
 6. **Follow-ups.** Due today, overdue, waiting on supplier, waiting on customer, with days waiting.
 
 Inquiry stages: New → Packages sent → With supplier → With customer → Itinerary agreed → Quote requested → Quote sent → Approved, or Lost with a reason. A hotel-only or group inquiry can skip straight to the quote.
@@ -91,11 +91,31 @@ How packages and suppliers work (built 19 Dec 2026):
 - **File uploads on the live site need its R2 bucket** (go-live list, item 3). Until then the package form says files can't be added there; typed packages work everywhere.
 - The four admin screens sit behind one Admin link, so the header fits on a phone.
 
+How rounds work (built 19 Dec 2026):
+
+- **Two lists on every inquiry.** *Suppliers*: what was asked of each supplier and what came back. *Versions for the customer*: each itinerary or quote sent, newest first, numbered v1, v2 and so on.
+- **A supplier request** records the supplier, whether it is for an itinerary or a price, what was asked, the day it was sent and, when the answer arrives, the day, their file and a line about it. A request can be cancelled; it is never deleted.
+- **A version** is the Journeys Unlimited file Pathik makes (as today, in Word), with a title, a note on what is in it or what changed, and the supplier answer it was made from. Without prices it is an itinerary; with prices it is a quote. It can be saved first and sent later, or saved and marked as sent in one go. A version made by mistake can be discarded before it is sent.
+- **A sent version never changes.** The customer's answer is recorded on it: accepted, or what they want changed. The next round is a new version. Sending a newer version marks an older unanswered one as replaced.
+- **The stage moves by itself:** asking for an itinerary → With supplier; asking for a price → Quote requested; an itinerary sent → With customer; a quote sent → Quote sent; an itinerary accepted → Itinerary agreed; a quote accepted → Approved. Any stage can still be chosen by hand.
+- **Whose move it is follows what is recorded, not only the stage.** When every supplier asked has answered, or the customer has answered every version sent, the inquiry is "your move" on the page and on Follow-ups, and the waiting clock starts again from that moment.
+- **Files** are the supplier's own and the Journeys Unlimited one, kept privately (see How it runs) and opened only by someone signed in. Until item 5 is built Pathik sends the file to the customer himself.
+- Prices are not held yet: a quote is a file plus a note until item 4.
+
+What Pathik's sample files showed (19 Dec 2026; kept in `docs/` on Maulik's Mac, never in the repo):
+
+- The Journeys Unlimited version of a supplier's itinerary is the supplier's Word file with the logo and footer swapped and the price changed. Same wording, photos and layout.
+- The itinerary and the price are one document: days, hotels by city, what is and is not included, conditions, and the cost.
+- Journeys Unlimited prices per person, and offers options (two hotel grades, each with its own hotel list). The supplier quotes one lump sum for the party in its own currency.
+- A supplier's file can be an unpriced day-by-day itinerary with a version number.
+
 Decisions:
 
-- Pathik types supplier itineraries and quotes into JU format himself. No AI conversion.
-- The customer sees one total, not line prices.
-- The JU layout for the customer link and PDF waits for Pathik's sample files. It is built last in stage 1.
+- **The customer's document stays a file.** Pathik makes it as he does today and uploads it. Retyping a 25-day itinerary with two hotel tables into forms each round would be slower than his Word edit, so the CRM does not ask for it (this replaces "Pathik types it in").
+- **No layout generated by the CRM for now.** Making the Journeys Unlimited version from the supplier's file automatically would need AI to read the file, which Maulik ruled out. To revisit after stage 1.
+- **Prices per person, per option**, in the currency the customer will pay in (replaces "one total").
+- **Pricing rule:** exchange rate plus a markup percentage, kept as two separate numbers so the margin shows; Pathik can type over the result. The usual percentage sits in Settings.
+- **Who is paid** (Journeys Unlimited, or the supplier direct when the customer pays in INR) is recorded with each payment in stage 2.
 - No customer logins.
 
 ### Stage 2: booking to travel
@@ -142,4 +162,4 @@ Open questions:
 - The Vercel project is live at ju-crm.vercel.app but is not in the team that holds ju-tap, as far as Claude's Vercel connection can see. Move it, or leave it where it is?
 - Claude's MongoDB Atlas connection is switched off for the organisation. Recommended to leave it off: the database is reached through Maulik's Mac for testing.
 
-Still needed from Pathik: two of his packages, one supplier itinerary, one supplier quote and one quote as he sends it today, for the JU layout.
+Still to ask Pathik: when a customer pays a supplier direct in INR, how does Journeys Unlimited's margin come back today (a commission from the supplier, or a separate fee)? It decides how stage 2 records those payments.
