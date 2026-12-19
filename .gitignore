@@ -48,3 +48,6 @@ next-env.d.ts
 
 # files kept on disk when developing without a Blob store (lib/files.ts)
 /.data/
+
+# sample documents from the business (real customers, supplier prices and bank details): never commit these
+/docs/
