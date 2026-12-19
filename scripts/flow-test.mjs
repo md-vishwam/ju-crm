@@ -105,12 +105,14 @@ function stitch(html) {
     html = html.replace(/<template id="(P:\w+)"><\/template>/g, (placeholder, pid) => {
       const call = new RegExp(`\\$RS\\("(S:\\w+)","${pid}"\\)`).exec(html);
       if (!call) return placeholder;
-      const open = `<div hidden id="${call[1]}">`;
-      const from = html.indexOf(open);
-      const to = html.lastIndexOf("</div>", call.index);
-      if (from < 0 || to < from) return placeholder;
+      // The piece sits in a hidden wrapper that suits where it belongs: a div, or a select for options, and so on.
+      const open = new RegExp(`<(\\w+)[^>]*\\bid="${call[1]}"[^>]*>`).exec(html);
+      if (!open) return placeholder;
+      const from = open.index + open[0].length;
+      const to = html.lastIndexOf(`</${open[1]}>`, call.index);
+      if (to < from) return placeholder;
       moved = true;
-      return html.slice(from + open.length, to);
+      return html.slice(from, to);
     });
     if (!moved) break;
   }
