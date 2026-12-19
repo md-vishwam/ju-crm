@@ -56,7 +56,8 @@ const check = (name, ok, detail = "") => {
 
 const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([A-Za-z_:$][\w:$.-]*)(?:="([^"]*)")?/g)].map((m) => [m[1].toLowerCase(), unesc(m[2] ?? "")]));
-const textOf = (html) => unesc(html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
+// React puts <!-- --> between pieces of text that sit side by side; those are not gaps.
+const textOf = (html) => unesc(html.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
 
 /** A browser with JavaScript off: keeps cookies, follows redirects, fills and posts forms. */
 class Browser {
