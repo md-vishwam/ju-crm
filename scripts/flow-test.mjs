@@ -194,6 +194,8 @@ class Browser {
       body.delete(k);
       for (const one of Array.isArray(v) ? v : [v]) body.append(k, one);
     }
+    // FLOW_DEBUG=1 shows what each form posts (file contents left out).
+    if (process.env.FLOW_DEBUG) console.log(`      post ${page.path}:`, [...body.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => `${k}=${typeof v === "string" ? v.slice(0, 40) : "<file>"}`).join(" & "));
     const res = await fetch(BASE + page.path, { method: "POST", body, headers: { cookie: this.header(), origin: BASE }, redirect: "manual" });
     const r = await this.follow(res);
     return { ...r, path: r.hops.at(-1) ?? page.path };
