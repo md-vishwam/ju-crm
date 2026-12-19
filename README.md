@@ -38,8 +38,8 @@ database in `crm.env.local`. It uses `@example.invalid` addresses and phone numb
 tests, and removes everything it made in its last phase.
 
 ```bash
-npm run build && npx next start -p 3100     # one terminal
-npm run test:flow -- all                    # another terminal (about 15 minutes)
+npm run build && FILES_ON_DISK=1 npx next start -p 3100     # one terminal
+npm run test:flow -- all                    # another terminal (about 25 minutes)
 npm run test:flow -- z                      # the clean-up alone, if a run was cut short
 ```
 
@@ -58,7 +58,10 @@ npm run test:flow -- z                      # the clean-up alone, if a run was c
 | Customers (`/customers`) | Done: made with their first inquiry; search by name, phone or email; details; travellers with ages; their inquiries. |
 | Inquiries (`/inquiries`) | Done: one form for the inquiry and its customer, with a warning when the phone or email is already on file; list with search and stage filters; stages including Lost with a reason; next follow-up day; notes and a history of every change. The website form is not built yet. |
 | Follow-ups (`/`) | Done: overdue, due today, waiting on supplier, waiting on customer, our move with no follow-up day, coming up. |
-| Packages, itineraries, quotes, suppliers, the website form | Not started. See `SPEC.md`. |
+| Packages (`/packages`) | Done: the library of ready-made itineraries, with no prices. Typed day by day, one file (PDF, Word or picture, up to 4 MB), or both. Files are private: they are only served to someone signed in. "No longer offered" hides a package from pick lists. |
+| Packages sent | Done: on an inquiry, tick the packages that were sent. It goes in the history, and a New inquiry moves to Packages sent. Sending is still done by hand until the customer link is built. |
+| Suppliers (`/suppliers`) | Done: name, country, places covered, contact, phone, email, the currency they quote in, notes. "No longer used" hides a supplier from pick lists. |
+| Itinerary rounds, quotes, the customer link and PDF, the website form | Not started. See `SPEC.md`. |
 
 ## Restore a backup
 

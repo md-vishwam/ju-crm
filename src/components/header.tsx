@@ -13,10 +13,8 @@ const WORK = [
 const NAV = {
   admin: [
     ...WORK,
-    { href: "/admin/people", label: "People" },
-    { href: "/admin/emails", label: "Emails" },
-    { href: "/admin/backups", label: "Backups" },
-    { href: "/admin/settings", label: "Settings" },
+    // People, emails, backups and settings sit behind one link, so the row fits on a phone.
+    { href: "/admin", label: "Admin" },
   ],
   staff: WORK,
 };

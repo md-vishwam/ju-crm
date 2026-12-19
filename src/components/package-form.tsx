@@ -91,10 +91,11 @@ export function PackageForm({ mode, packageId, initial, days: initialDays, curre
         <div className="mt-3 flex flex-col gap-4">
           {days.map((d, i) => (
             <div key={d.id} className="flex flex-col gap-2 rounded-xl border border-line p-3">
-              <div className="flex flex-wrap items-center gap-3">
+              {/* On a phone: the day number and its buttons on one line, the heading below. */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span className="text-sm font-semibold text-navy">Day {i + 1}</span>
-                <input className="field min-w-40 flex-1" name="dayTitle" value={d.title} onChange={(e) => change(d.id, { title: e.target.value })} maxLength={120} placeholder="Arrive in Kochi" aria-label={`Day ${i + 1} heading`} />
-                <span className="flex gap-3 text-xs">
+                <input className="field order-last w-full sm:order-none sm:w-auto sm:flex-1" name="dayTitle" value={d.title} onChange={(e) => change(d.id, { title: e.target.value })} maxLength={120} placeholder="Arrive in Kochi" aria-label={`Day ${i + 1} heading`} />
+                <span className="ml-auto flex gap-3 text-xs sm:ml-0">
                   <button type="button" className="text-navy underline disabled:text-muted disabled:no-underline" onClick={() => move(i, -1)} disabled={i === 0}>
                     Move up
                   </button>

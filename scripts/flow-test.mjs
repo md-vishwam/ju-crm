@@ -232,7 +232,9 @@ const PHASES = {
     }
     const good = await admin.submit("/login/code", 'name="code"', { code: codeOf(mail2) });
     check("the right code signs you in", good.path === "/" && good.text.includes("Hello Test") && admin.cookies.has("jucrm_session"), good.path + " " + good.text.slice(0, 120));
-    check("the header shows the admin screens", ["People", "Emails", "Backups", "Settings", "Sign out"].every((w) => good.text.includes(w)));
+    check("the header shows the work screens, Admin and Sign out", ["Follow-ups", "Inquiries", "Customers", "Packages", "Suppliers", "Admin", "Sign out"].every((w) => good.text.includes(w)));
+    const adminHome = await admin.get("/admin");
+    check("the Admin page lists People, Emails, Backups and Settings", ["/admin/people", "/admin/emails", "/admin/backups", "/admin/settings"].every((h) => adminHome.html.includes(`href="${h}"`)), adminHome.text.slice(0, 200));
     check("the used code can't be used again", !(await col("tokens").findOne({ userId: me._id, type: "signin", usedAt: { $exists: false } })));
   },
 
@@ -257,9 +259,9 @@ const PHASES = {
     await staff.submit(`/reset?token=${linkToken(invMail2)}`, 'name="confirm"', { password: state.pw.staff, confirm: state.pw.staff });
     const sIn = await signIn(staff, STAFF, state.pw.staff);
     check("the new person can sign in (password, then code)", sIn.step === "code" && sIn.r.path === "/" && sIn.r.text.includes("Hello Test"), sIn.r.path);
-    check("staff see no admin screens in the header", !sIn.r.text.includes("People") && !sIn.r.text.includes("Backups"), sIn.r.text.slice(0, 200));
+    check("staff see no Admin link in the header", !sIn.r.html.includes('href="/admin"') && sIn.r.html.includes('href="/inquiries"'), sIn.r.text.slice(0, 200));
     const blocked = [];
-    for (const p of ["/admin/people", "/admin/emails", "/admin/backups", "/admin/settings", "/admin/backups/file?name=backups/x.json.gz"]) blocked.push((await staff.get(p)).path);
+    for (const p of ["/admin", "/admin/people", "/admin/emails", "/admin/backups", "/admin/settings", "/admin/backups/file?name=backups/x.json.gz"]) blocked.push((await staff.get(p)).path);
     check("staff are turned away from every admin screen and from backup downloads", blocked.every((p) => p === "/"), blocked.join(" "));
     const allowed = [];
     for (const p of ["/inquiries", "/customers", "/inquiries/new"]) allowed.push((await staff.get(p)).path);

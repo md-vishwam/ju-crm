@@ -11,8 +11,13 @@ describe("normalisePhone", () => {
     expect(normalisePhone("(02) 5550 1234")).toEqual({ key: "61255501234", display: "+61 2 5550 1234" });
   });
   it("keeps an overseas number with its country code", () => {
-    expect(normalisePhone("+91 98765 43210")).toEqual({ key: "919876543210", display: "+919876543210" });
+    expect(normalisePhone("+91 98765 43210")).toEqual({ key: "919876543210", display: "+91 98765 43210" });
     expect(normalisePhone("0091 98765 43210")?.key).toBe("919876543210");
+    expect(normalisePhone("+94771234567")?.display).toBe("+94 77 123 4567");
+    expect(normalisePhone("+65 91234567")?.display).toBe("+65 9123 4567");
+    expect(normalisePhone("+1 (415) 555-0132")?.display).toBe("+1 415 555 0132");
+    // A country not in the short list is still kept whole.
+    expect(normalisePhone("+49 30 901820")).toEqual({ key: "4930901820", display: "+4930901820" });
   });
   it("keeps a number with no country code as typed, since the country can't be told", () => {
     expect(normalisePhone("98765 43210")).toEqual({ key: "9876543210", display: "98765 43210" });

@@ -21,16 +21,19 @@ body {
   font-family: var(--font-sans);
 }
 
-.field {
-  /* min-w-0 lets a field shrink inside a narrow column instead of pushing the page wider than a phone. */
-  @apply min-w-0 max-w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink outline-none focus:border-navy;
-}
-.btn {
-  @apply inline-flex items-center justify-center rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-navy hover:brightness-95;
-}
-.btn-line {
-  @apply inline-flex items-center justify-center rounded-lg border border-navy px-3 py-1.5 text-sm font-semibold text-navy hover:bg-navy hover:text-sand;
-}
-.pill {
-  @apply inline-block rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap;
+/* In the components layer, so a utility class on the same element (max-w-sm, py-1) still wins. */
+@layer components {
+  .field {
+    /* min-w-0 lets a field shrink inside a narrow column instead of pushing the page wider than a phone. */
+    @apply min-w-0 max-w-full rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink outline-none focus:border-navy;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-navy hover:brightness-95;
+  }
+  .btn-line {
+    @apply inline-flex items-center justify-center rounded-lg border border-navy px-3 py-1.5 text-sm font-semibold text-navy hover:bg-navy hover:text-sand;
+  }
+  .pill {
+    @apply inline-block rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap;
+  }
 }

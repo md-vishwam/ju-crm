@@ -56,7 +56,7 @@ Shorter paths:
 
 ### Stage 1: inquiry to approved quote (building now)
 
-Built so far: 1 (except the website form) and 6. Next: 2 (packages), then 3, 4 and 5.
+Built so far: 1 (except the website form), 2 and 6, plus the supplier list. Next: 3 (itinerary rounds), then 4 and 5.
 
 1. **Customers and inquiries.** Travellers with ages. Source (WhatsApp, website, phone, referral), trip type (family visit, wedding, pilgrimage, holiday), destinations (any), tentative dates, departure city, flights needed, budget, next follow-up date, activity log. A warning when the same phone or email inquires again. Inquiries come in by a quick add (for WhatsApp messages) and a form for the website.
 2. **Packages.** Pathik's library by destination, no prices. Upload an existing file or type day by day.
@@ -79,6 +79,17 @@ How customers, inquiries and follow-ups work (built 19 Dec 2026):
 - **Every inquiry keeps a history:** added, stage changes, follow-up days, notes and edits, each with who and when. Nothing in it is edited or removed.
 - **Nothing is deleted from the screens.** An inquiry that is not going ahead is marked Lost. Removing a customer's data on request is done in the database for now.
 - Both roles (admin and staff) can use these screens.
+
+How packages and suppliers work (built 19 Dec 2026):
+
+- **A package** has a name, the places, nights, a short summary and notes for staff. Its content is day-by-day text, one file (PDF, Word .docx or a picture, up to 4 MB), or both. No prices anywhere.
+- **Files are private.** They sit in storage with no public address and are only served to someone signed in. The file's type is judged from its own bytes, not its name. Word files are always downloaded, never opened in the browser.
+- **Packages for the same place come first** on an inquiry: a package matches when it shares a place name with the inquiry.
+- **Packages sent:** on an inquiry Pathik ticks the packages he sent. Each is written in the history with the name it had then, and a New inquiry moves to Packages sent. Until the customer link is built (item 5) he sends the file himself.
+- **A supplier** has a name, country, the places they cover, a contact person, phone, email, the currency they quote in (a three-letter code) and notes.
+- **Nothing is deleted.** A package is marked "No longer offered" and a supplier "No longer used", which hides them from pick lists.
+- **File uploads on the live site need the private Blob store** (go-live list, item 3). Until then the package form says files can't be added there; typed packages work everywhere.
+- The four admin screens sit behind one Admin link, so the header fits on a phone.
 
 Decisions:
 

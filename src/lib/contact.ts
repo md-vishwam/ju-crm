@@ -21,6 +21,25 @@ const group = (s: string, sizes: number[]) => {
   return out.join(" ");
 };
 
+/** How numbers are usually written in the countries JU deals with most: country code, then groups of digits. */
+const GROUPS: [code: string, digits: number, sizes: number[]][] = [
+  ["91", 10, [5, 5]], // India
+  ["94", 9, [2, 3, 4]], // Sri Lanka
+  ["65", 8, [4, 4]], // Singapore
+  ["62", 0, [3, 4, 4]], // Indonesia (lengths vary)
+  ["60", 0, [2, 4, 4]], // Malaysia (lengths vary)
+  ["66", 9, [2, 3, 4]], // Thailand
+  ["971", 9, [2, 3, 4]], // UAE
+  ["64", 0, [2, 3, 4]], // New Zealand (lengths vary)
+  ["44", 10, [4, 6]], // UK
+  ["1", 10, [3, 3, 4]], // USA and Canada
+];
+
+const overseas = (d: string) => {
+  const g = GROUPS.find(([code, digits]) => d.startsWith(code) && (digits === 0 || d.length === code.length + digits));
+  return g ? `+${g[0]} ${group(d.slice(g[0].length), g[2])}` : `+${d}`;
+};
+
 /** Null when there is no usable number (fewer than 6 digits). Australian numbers get +61; others are kept as typed. */
 export function normalisePhone(raw: string): Phone | null {
   const plus = raw.trim().startsWith("+");
@@ -39,7 +58,7 @@ export function normalisePhone(raw: string): Phone | null {
     const rest = d.slice(2);
     return { key: d, display: `+61 ${rest.startsWith("4") ? group(rest, [3, 3, 3]) : group(rest, [1, 4, 4])}` };
   }
-  return { key: d, display: international ? `+${d}` : group(d, [5, 5]) };
+  return { key: d, display: international ? overseas(d) : group(d, [5, 5]) };
 }
 
 export const normaliseEmail = (raw: string) => raw.trim().toLowerCase();
