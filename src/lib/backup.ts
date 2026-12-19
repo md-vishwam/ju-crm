@@ -1,30 +1,42 @@
 import "server-only";
-import { get, list, put } from "@vercel/blob";
 import { dumpDatabase } from "./backup-dump";
+import { BACKUP_PREFIX, backupName, expiredBackups, isBackupName, KEEP_DAYS } from "./backup-rules";
+import { sydneyDay } from "./inquiry-rules";
+import { r2Delete, r2Enabled, r2Get, r2List, r2Put } from "./r2";
 
 /**
  * Nightly backup of the business data: every collection except rate-limit counters and one-time
- * tokens. Written as gzipped Extended JSON, so dates and
- * ids survive a restore (npm run db:restore). Kept 35 days in a private Vercel Blob store.
+ * tokens. Written as gzipped Extended JSON, so dates and ids survive a restore (npm run db:restore).
+ * Kept 35 days in the private R2 bucket, under backups/. Each run removes the ones past that age.
  */
-const PREFIX = "backups/";
-const KEEP_DAYS = 35;
-
-export const backupsEnabled = () => !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+export const backupsEnabled = () => r2Enabled();
 
 export interface BackupResult {
   name: string;
   bytes: number;
   counts: Record<string, number>;
+  /** Old backups removed by this run. */
+  removed: number;
 }
 
 /** Takes a backup and stores it. Same-day runs replace that day's file. */
 export async function runBackup(now = new Date()): Promise<BackupResult> {
   const { data, counts } = await dumpDatabase();
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(now);
-  const name = `${PREFIX}ju-crm-${day}.json.gz`;
-  await put(name, data, { access: "private", allowOverwrite: true, contentType: "application/gzip", ttlDays: KEEP_DAYS });
-  return { name, bytes: data.length, counts };
+  const today = sydneyDay(now);
+  const name = backupName(today);
+  await r2Put(name, data, "application/gzip");
+  // Tidying comes second and must never fail the backup that was just taken.
+  let removed = 0;
+  try {
+    const old = expiredBackups((await r2List(BACKUP_PREFIX)).map((o) => o.key), today, KEEP_DAYS);
+    for (const key of old) {
+      await r2Delete(key);
+      removed++;
+    }
+  } catch (e) {
+    console.error("[backup] could not remove old backups:", (e as Error).message);
+  }
+  return { name, bytes: data.length, counts, removed };
 }
 
 export interface BackupFile {
@@ -36,15 +48,15 @@ export interface BackupFile {
 /** Recent backups, newest first. */
 export async function listBackups(): Promise<BackupFile[]> {
   if (!backupsEnabled()) return [];
-  const { blobs } = await list({ prefix: PREFIX, limit: 100 });
-  return blobs
-    .map((b) => ({ name: b.pathname, bytes: b.size, uploadedAt: new Date(b.uploadedAt) }))
-    .sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime());
+  return (await r2List(BACKUP_PREFIX))
+    .filter((o) => isBackupName(o.key))
+    .map((o) => ({ name: o.key, bytes: o.size, uploadedAt: o.lastModified }))
+    .sort((a, b) => b.name.localeCompare(a.name))
+    .slice(0, 100);
 }
 
-/** A stored backup, for an admin to download. */
-export async function readBackup(name: string) {
-  if (!name.startsWith(PREFIX) || name.includes("..")) return null;
-  const res = await get(name, { access: "private" });
-  return res?.statusCode === 200 ? res : null;
+/** A stored backup's bytes, for an admin to download. Only our own backup names are looked up. */
+export async function readBackup(name: string): Promise<Buffer | null> {
+  if (!backupsEnabled() || !isBackupName(name)) return null;
+  return r2Get(name);
 }

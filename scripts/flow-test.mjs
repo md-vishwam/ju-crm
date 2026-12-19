@@ -5,7 +5,9 @@
  * back. Emails are not sent on a computer with no email key, so links and codes are read from the
  * outbox. Everything it makes uses @example.invalid addresses and is removed by the last phase.
  *
- *   npm run build && FILES_ON_DISK=1 npx next start -p 3100   # in one terminal (the setting lets uploads be tested)
+ *   npm run build && FILES_ON_DISK=1 npx next start -p 3100   # in one terminal
+ *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
+ *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
  *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o e f g, then z
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
@@ -14,14 +16,52 @@
  * .data/flow-test-state.json (never committed). Start with an empty set of test people: run z first
  * if an earlier run was cut short.
  */
+import { AwsClient } from "aws4fetch";
 import { MongoClient } from "mongodb";
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 
 for (const f of ["crm.env.local", ".env.local", ".env"]) if (existsSync(f)) process.loadEnvFile(f);
+
+// Where uploaded files are kept during this run. The same rule as the app: the R2 bucket when its three
+// settings are present (use the ju-crm-dev bucket on a computer, never the live one), otherwise .data/files.
+const R2 = (() => {
+  const url = process.env.R2_BUCKET_URL?.trim().replace(/\/+$/, "");
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim();
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim();
+  if (!url || !accessKeyId || !secretAccessKey || !/^https:\/\/[^/]+\.r2\.cloudflarestorage\.com\/[a-z0-9-]+$/.test(url)) return null;
+  return { url, client: new AwsClient({ accessKeyId, secretAccessKey, service: "s3", region: "auto", retries: 2 }) };
+})();
+const DISK = path.resolve(".data/files");
+const walk = (dir) => (existsSync(dir) ? readdirSync(dir).flatMap((n) => (statSync(path.join(dir, n)).isDirectory() ? walk(path.join(dir, n)) : [path.join(dir, n)])) : []);
+const store = {
+  name: R2 ? "the R2 bucket" : "this computer",
+  async read(key) {
+    if (!R2) return existsSync(path.join(DISK, key)) ? readFileSync(path.join(DISK, key)) : null;
+    const res = await R2.client.fetch(`${R2.url}/${key}`);
+    const body = Buffer.from(await res.arrayBuffer());
+    return res.ok ? body : null;
+  },
+  async has(key) {
+    return (await this.read(key)) !== null;
+  },
+  /** Every stored file whose address starts with `prefix` (a folder, ending in /). */
+  async list(prefix) {
+    if (!R2) return walk(path.join(DISK, prefix)).map((f) => path.relative(DISK, f).split(path.sep).join("/"));
+    const res = await R2.client.fetch(`${R2.url}?list-type=2&prefix=${encodeURIComponent(prefix)}`);
+    const xml = await res.text();
+    if (!res.ok) throw new Error(`could not list ${prefix} in the bucket: ${res.status} ${xml.slice(0, 200)}`);
+    return [...xml.matchAll(/<Key>([^<]+)<\/Key>/g)].map((m) => m[1]);
+  },
+  async remove(key) {
+    if (!R2) return rmSync(path.join(DISK, key), { force: true });
+    await (await R2.client.fetch(`${R2.url}/${key}`, { method: "DELETE" })).arrayBuffer();
+  },
+};
 
 const BASE = (process.env.FLOW_TEST_URL || "http://localhost:3100").replace(/\/+$/, "");
 const ADMIN = "test-admin@example.invalid";
@@ -178,6 +218,7 @@ const PHASES = {
   async a() {
     const health = await (await fetch(BASE + "/api/health")).json();
     check("health: database reachable, session secret set", health.database === "reachable" && health.sessionSecretSet && health.databaseNameLooksRight, JSON.stringify(health));
+    check(`health says where files go, and it matches this run (${store.name})`, R2 ? health.fileStorage === "r2" : ["this computer", "off"].includes(health.fileStorage), JSON.stringify(health));
     const anon = new Browser("anon");
     const home = await anon.get("/");
     check("not signed in: home sends you to the sign-in page", home.path === "/login" && home.text.includes("Sign in"), home.path);
@@ -301,7 +342,40 @@ const PHASES = {
     const testAlert = await admin.submit("/admin/settings", 'name="alertEmails"', {}, "Send a test alert");
     check("'Send a test alert' answers (on a computer: alerts only go out from the live site)", testAlert.text.includes("No test alert went out") || testAlert.text.includes("Test alert sent"), testAlert.text.slice(0, 300));
     const backups = await admin.get("/admin/backups");
-    check("Backups opens", backups.text.includes("Backups run on the live site only") || backups.text.includes("Back up now"), backups.text.slice(0, 200));
+    check("Backups opens", backups.text.includes("Backups are not running here") || backups.text.includes("Back up now"), backups.text.slice(0, 200));
+    if (R2) {
+      // With the bucket connected, the whole backup round trip can be tried: take one, see it listed, download it, read it.
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const name = `backups/ju-crm-${today}.json.gz`;
+      const wasThere = await store.has(name);
+      const pressed = await admin.submit("/admin/backups", "Back up now", {}, "Back up now");
+      check("'Back up now' takes a backup into the bucket and says how much", /Backed up [\d,]+ records/.test(pressed.text) && (await store.has(name)), pressed.text.slice(0, 300));
+      const dl = await fetch(`${BASE}/admin/backups/file?name=${encodeURIComponent(name)}`, { headers: { cookie: admin.header() } });
+      const gz = Buffer.from(await dl.arrayBuffer());
+      let users = -1;
+      try {
+        users = JSON.parse(gunzipSync(gz).toString("utf8")).collections?.users?.length ?? -2;
+      } catch (e) {
+        users = `unreadable: ${e.message}`;
+      }
+      check("the backup is listed and an admin can download and read it", pressed.html.includes(`name=${encodeURIComponent(name)}`) && dl.status === 200 && dl.headers.get("content-disposition") === `attachment; filename="ju-crm-${today}.json.gz"` && users === 2, `${dl.status} users=${users}`);
+      const other = await fetch(`${BASE}/admin/backups/file?name=${encodeURIComponent("packages/x.pdf")}`, { headers: { cookie: admin.header() } });
+      await other.arrayBuffer();
+      check("the backup download only hands out backups", other.status === 404, other.status);
+      // The nightly job itself, when this run was started with a CRON_SECRET (the same one the app was started with).
+      const cronSecret = process.env.CRON_SECRET?.trim();
+      if (cronSecret) {
+        const noKey = await fetch(`${BASE}/api/cron/nightly`);
+        await noKey.arrayBuffer();
+        const night = await (await fetch(`${BASE}/api/cron/nightly`, { headers: { authorization: `Bearer ${cronSecret}` } })).json();
+        check(
+          "the nightly job refuses a caller without its secret, and with it takes the backup and proves a file can be saved, read and removed",
+          noKey.status === 401 && night.ok === true && night.backup?.name === name && night.problems.length === 0 && (await store.list("health/")).length === 0,
+          `${noKey.status} ${JSON.stringify(night)}`,
+        );
+      }
+      if (!wasThere) await store.remove(name);
+    }
 
     const out = run("db:backup", "--", "--out", BACKUP_FILE);
     check("the backup script writes a file with people, settings and emails, and no codes or counters", existsSync(BACKUP_FILE) && /users: 2/.test(out) && /settings: 1/.test(out) && !/tokens|rate_limits/.test(out), out.trim());
@@ -495,7 +569,6 @@ const PHASES = {
   async n() {
     const { admin } = await crm();
     const mine = () => col("packages").find({ name: /\(test\)$/ }).sort({ createdAt: 1 }).toArray();
-    const onDisk = (key) => existsSync(path.resolve(".data/files", key));
     const pdf = (name = "Bali Beaches 6N.PDF") => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" });
     const docx = () => new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "....[Content_Types].xml....word/document.xml...."], "Sri Lanka.docx", { type: "application/octet-stream" });
     const png = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])], "map.png", { type: "image/png" });
@@ -524,15 +597,16 @@ const PHASES = {
     } else {
       const withFile = await save("/packages/new", { name: "Test Bali Beaches (test)", destinations: "Bali", nights: "6", file: pdf() });
       const bali = (await mine())[1];
-      check("a package can be added as a file; the file gets a tidy name", withFile.text.includes("Package added.") && bali?.file?.type === "application/pdf" && bali.file.name === "Bali-Beaches-6N.pdf" && bali.file.size > 20 && onDisk(bali.file.key), JSON.stringify(bali?.file));
+      check("a package can be added as a file; the file gets a tidy name", withFile.text.includes("Package added.") && bali?.file?.type === "application/pdf" && bali.file.name === "Bali-Beaches-6N.pdf" && bali.file.size > 20 && (await store.has(bali.file.key)), `${JSON.stringify(bali?.file)} in ${store.name}`);
       check("its page offers Open and Download to send", withFile.text.includes("Bali-Beaches-6N.pdf") && withFile.html.includes(`/packages/${bali._id}/file?download=1`) && withFile.text.includes("Open"));
       const inline = await fetch(`${BASE}/packages/${bali._id}/file`, { headers: { cookie: admin.header() } });
       const body = Buffer.from(await inline.arrayBuffer());
+      const kept = await store.read(bali.file.key);
       const dl = await fetch(`${BASE}/packages/${bali._id}/file?download=1`, { headers: { cookie: admin.header() } });
       await dl.arrayBuffer();
       check(
         "a signed-in person gets the file back exactly, opened in the browser or downloaded, never guessed at or stored",
-        inline.status === 200 && inline.headers.get("content-type") === "application/pdf" && inline.headers.get("content-disposition").startsWith("inline") && body.equals(readFileSync(path.resolve(".data/files", bali.file.key))) &&
+        inline.status === 200 && inline.headers.get("content-type") === "application/pdf" && inline.headers.get("content-disposition").startsWith("inline") && kept !== null && body.equals(kept) &&
           dl.headers.get("content-disposition") === 'attachment; filename="Bali-Beaches-6N.pdf"' && inline.headers.get("x-content-type-options") === "nosniff" && inline.headers.get("cache-control").includes("no-store"),
         `${inline.status} ${inline.headers.get("content-disposition")} | ${dl.headers.get("content-disposition")}`,
       );
@@ -551,10 +625,10 @@ const PHASES = {
       const oldKey = bali.file.key;
       const replaced = await save(`/packages/${bali._id}/edit`, { name: "Test Bali Beaches (test)", destinations: "Bali, Ubud", nights: "6", active: "yes", file: png() });
       const bali2 = await col("packages").findOne({ _id: bali._id });
-      check("a new file replaces the old one, which is removed from storage", replaced.text.includes("Saved.") && bali2.file.type === "image/png" && bali2.file.key !== oldKey && onDisk(bali2.file.key) && !onDisk(oldKey) && bali2.destinations === "Bali, Ubud", JSON.stringify(bali2.file));
+      check("a new file replaces the old one, which is removed from storage", replaced.text.includes("Saved.") && bali2.file.type === "image/png" && bali2.file.key !== oldKey && (await store.has(bali2.file.key)) && !(await store.has(oldKey)) && bali2.destinations === "Bali, Ubud", JSON.stringify(bali2.file));
       await save(`/packages/${bali._id}/edit`, { name: "Test Bali Beaches (test)", destinations: "Bali, Ubud", active: "no", removeFile: "1" });
       const bali3 = await col("packages").findOne({ _id: bali._id });
-      check("the file can be taken away, a field left empty is cleared, and a package can be marked no longer offered", !("file" in bali3) && !onDisk(bali2.file.key) && !("nights" in bali3) && bali3.active === false, JSON.stringify(bali3));
+      check("the file can be taken away, a field left empty is cleared, and a package can be marked no longer offered", !("file" in bali3) && !(await store.has(bali2.file.key)) && !("nights" in bali3) && bali3.active === false, JSON.stringify(bali3));
     }
 
     const list = await admin.get("/packages?q=munnar");
@@ -663,8 +737,14 @@ const PHASES = {
     removed.activity = (await col("activity").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.inquiries = (await col("inquiries").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.customers = (await col("customers").deleteMany({ _id: { $in: testCustomers } })).deletedCount;
-    // Test packages (with their files on this computer) and suppliers: every one is named "... (test)".
+    // Test packages (with their files, in the bucket or on this computer) and suppliers: every one is named "... (test)".
     const testPackages = (await col("packages").find({ name: /\(test\)$/ }, { projection: { _id: 1 } }).toArray()).map((p) => p._id);
+    removed.files = 0;
+    for (const id of testPackages)
+      for (const key of await store.list(`packages/${id}/`)) {
+        await store.remove(key);
+        removed.files++;
+      }
     for (const id of testPackages) rmSync(path.resolve(".data/files/packages", id), { recursive: true, force: true });
     removed.packages = (await col("packages").deleteMany({ _id: { $in: testPackages } })).deletedCount;
     removed.suppliers = (await col("suppliers").deleteMany({ $or: [{ name: /\(test\)$/ }, { email: TEST_EMAIL }] })).deletedCount;
@@ -677,7 +757,9 @@ const PHASES = {
     console.log("removed:", JSON.stringify(removed));
     const left = {};
     for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters", "packages", "suppliers"]) left[n] = await col(n).countDocuments();
-    const filesLeft = existsSync(".data/files/packages") ? readdirSync(".data/files/packages").filter((d) => testPackages.includes(d)).length : 0;
+    let filesLeft = existsSync(".data/files/packages") ? readdirSync(".data/files/packages").filter((d) => testPackages.includes(d)).length : 0;
+    for (const id of testPackages) filesLeft += (await store.list(`packages/${id}/`)).length;
+    if (R2) left.filesInBucket = (await store.list("")).length;
     const testLeft =
       (await col("users").countDocuments({ email: TEST_EMAIL })) +
       (await col("outbox").countDocuments({ to: TEST_EMAIL })) +

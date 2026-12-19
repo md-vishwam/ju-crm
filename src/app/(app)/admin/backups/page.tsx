@@ -11,7 +11,8 @@ export default async function BackupsPage({ searchParams }: { searchParams: Prom
   await requireUser("admin");
   const sp = await searchParams;
   const enabled = backupsEnabled();
-  const backups = enabled ? await listBackups() : [];
+  // If storage does not answer, the screen still opens and says so.
+  const backups = enabled ? await listBackups().catch(() => null) : [];
 
   return (
     <div className="flex flex-col gap-5">
@@ -29,7 +30,11 @@ export default async function BackupsPage({ searchParams }: { searchParams: Prom
         </p>
       )}
       {!enabled ? (
-        <p className="rounded-2xl border border-line bg-card p-5 text-sm text-muted">Backups run on the live site only.</p>
+        <p className="rounded-2xl border border-line bg-card p-5 text-sm text-muted">Backups are not running here: file storage is not connected.</p>
+      ) : backups === null ? (
+        <p role="alert" className="rounded-2xl border border-line bg-card p-5 text-sm text-red-800">
+          The list of backups could not be read just now: file storage did not answer. Try again in a minute.
+        </p>
       ) : (
         <>
           <form action={backupNowAction}>

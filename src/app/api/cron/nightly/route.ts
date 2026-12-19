@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 
   const problems: string[] = [];
   let backup: Awaited<ReturnType<typeof runBackup>> | null = null;
-  if (!backupsEnabled()) problems.push("Backups are not set up: the project has no Blob store (BLOB_READ_WRITE_TOKEN).");
+  if (!backupsEnabled()) problems.push("Backups are not set up: the R2 bucket settings are missing (R2_BUCKET_URL, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY).");
   else
     try {
       backup = await runBackup();
@@ -30,7 +30,7 @@ export async function GET(req: Request) {
       problems.push(`The nightly backup failed: ${(e as Error).message.slice(0, 300)}`);
     }
 
-  // Uploaded files live in the same store: check a file can be saved, read and removed.
+  // Uploaded files live in the same bucket: check a file can be saved, read and removed.
   if (backupsEnabled()) {
     const storage = await storageSelfTest();
     if (storage) problems.push(storage);

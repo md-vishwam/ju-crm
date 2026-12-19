@@ -88,7 +88,7 @@ How packages and suppliers work (built 19 Dec 2026):
 - **Packages sent:** on an inquiry Pathik ticks the packages he sent. Each is written in the history with the name it had then, and a New inquiry moves to Packages sent. Until the customer link is built (item 5) he sends the file himself.
 - **A supplier** has a name, country, the places they cover, a contact person, phone, email, the currency they quote in (a three-letter code) and notes.
 - **Nothing is deleted.** A package is marked "No longer offered" and a supplier "No longer used", which hides them from pick lists.
-- **File uploads on the live site need the private Blob store** (go-live list, item 3). Until then the package form says files can't be added there; typed packages work everywhere.
+- **File uploads on the live site need its R2 bucket** (go-live list, item 3). Until then the package form says files can't be added there; typed packages work everywhere.
 - The four admin screens sit behind one Admin link, so the header fits on a phone.
 
 Decisions:
@@ -122,7 +122,7 @@ Group departures as their own thing: one itinerary, one price, many customers.
 - Work happens on a branch. `main` is the live site: merge only what has passed the tests.
 - Email through Resend from operations@journeysunlimited.au. Every email is logged; ones that did not go out are kept in full under Admin › Emails.
 - Problem alerts by email to maulik@journeysunlimited.au (Settings › Problem alerts).
-- Nightly backup to a private Vercel Blob store, kept 35 days. Uploaded files live in the same store.
+- Files and backups live in a private Cloudflare R2 bucket (chosen 19 Dec 2026 over Vercel's storage: more free room, and the files and backups sit outside Vercel). Nothing in it has a public address. Nightly backup under `backups/`, kept 35 days. Two buckets, each with its own key: `ju-crm-dev` for Maulik's Mac and testing, and one for the live site.
 - Screen text is plain, with no jargon.
 
 ## 7. Go-live list
@@ -131,7 +131,7 @@ Maulik asked (19 Dec 2026) for these to wait until every stage 1 feature is buil
 
 1. **A database user `ju-crm`** limited to reading and writing `jucrm`, with a long random password. Put it in Vercel's `MONGODB_URI`. Until then the live site and the Mac use `maulik_db_user`, an admin for the whole cluster.
 2. **Vercel settings** (names in `.env.example`): `RESEND_API_KEY`, `EMAIL_FROM=operations@journeysunlimited.au`, `CRON_SECRET`, `ALERT_EMAIL`, `APP_URL`. `MONGODB_URI` and `SESSION_SECRET` are already there.
-3. **A private Blob store** connected to the Vercel project, for the nightly backup and uploaded files.
+3. **The live site's R2 bucket:** a second bucket (not `ju-crm-dev`), location Oceania, with its own API token limited to that bucket (Object Read & Write). Put `R2_BUCKET_URL`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in Vercel. Check the bucket's Settings page shows it landed in Oceania; `/api/health` should then say `"fileStorage":"r2"`.
 4. **The address** crm.journeysunlimited.au: add it to the Vercel project, then the CNAME in GoDaddy.
 5. **The first people:** Pathik and Maulik as admins (`SEED_STAFF`, then `npm run db:seed`). Each chooses a password from an emailed link.
 6. **Check on the live site:** sign in with a real emailed code, send a test alert, press "Back up now" and download it, confirm operations@ is a mailbox Pathik reads.

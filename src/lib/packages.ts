@@ -2,6 +2,7 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import type { Filter } from "mongodb";
 import { z } from "zod";
+import { alert } from "./alerts";
 import { CrmError, newId } from "./customers";
 import { collections } from "./db";
 import { fileSizeText, MAX_FILE_BYTES, safeFileName, sniffFileType } from "./file-types";
@@ -34,7 +35,13 @@ export async function storeUpload(user: Session, folder: string, file: File): Pr
   const name = safeFileName(file.name, type);
   // The random part means a replaced file never reuses an address.
   const key = `${folder}/${randomBytes(6).toString("hex")}-${name}`;
-  await saveFile(key, data, type);
+  try {
+    await saveFile(key, data, type);
+  } catch (e) {
+    // Storage being down must not lose what was typed: say so on the form, and tell whoever looks after the site.
+    await alert("storage", "A file could not be saved", [`Saving ${name} (${fileSizeText(data.length)}) failed: ${(e as Error).message.slice(0, 300)}`]);
+    throw new CrmError("The file could not be saved just now. Try again in a minute, or save without the file.");
+  }
   return { key, name, type, size: data.length, uploadedAt: new Date(), uploadedBy: user.uid };
 }
 
