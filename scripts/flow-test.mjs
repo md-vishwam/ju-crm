@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r e f g, then z
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t e f g, then z
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -91,6 +91,7 @@ const sha = (t) => createHash("sha256").update(t).digest("hex");
 let phase = "";
 const check = (name, ok, detail = "") => {
   state.results.push({ phase, name, ok: !!ok });
+  if (phase && phase !== "z") saveState(); // kept as it goes, so a phase that is cut short still shows what it got through
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? `  [${String(detail).slice(0, 240)}]` : ""}`);
 };
 
@@ -710,12 +711,12 @@ const PHASES = {
     check("a closed inquiry keeps its list of packages sent but offers none to tick", closed.text.includes("Test Kerala Backwaters (test)") && !closed.html.includes('name="packageIds"'));
   },
 
-  // ------------------------------------------------------------ rounds: suppliers asked, versions for the customer (p, q, r in turn)
+  // ------------------------------------------------------------ rounds: suppliers asked, versions for the customer (p, q, r, s, t in turn)
   async p() {
     const { admin, add } = await crm();
     await admin.submit("/suppliers", 'name="currency"', { name: "Test Rounds Supplier (test)", country: "India", covers: "Karnataka, Kerala", currency: "INR" });
     await add({ name: "Test Rounds Example", phone: "0491 570 110", destinations: "Karnataka and Kerala (test)" });
-    const { plus, today, section, supplier, iPage, inq, requests, pdf } = await rounds();
+    const { plus, section, supplier, iPage, inq, requests } = await rounds();
     const start = await admin.get(iPage);
     check("a new inquiry shows the two lists empty, and offers suppliers that are still used", !!supplier && start.text.includes("Nothing asked yet.") && start.text.includes("None made yet.") && start.html.includes(`value="${supplier?._id}"`) && start.text.includes("your move"), start.text.slice(0, 200));
 
@@ -724,21 +725,24 @@ const PHASES = {
     check("a request dated in the future is refused (nothing saved)", future.text.includes("can't be in the future") && (await requests()).length === 0, future.text.slice(0, 200));
     const asked = await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, asked: "12 nights from 26 Dec, 4 people, 2 rooms.", sentOn: plus(-3) });
     const [r1] = await requests();
-    let i = await inq();
+    const i = await inq();
     check("asking a supplier is recorded and the inquiry moves to With supplier, waiting on them", asked.text.includes("Noted: Test Rounds Supplier (test) was asked.") && r1?.status === "open" && r1.purpose === "itinerary" && r1.supplierName === "Test Rounds Supplier (test)" && i.stage === "with_supplier" && i.openRequests === 1 && asked.text.includes("waiting on supplier"), `${asked.text.slice(0, 200)} ${JSON.stringify(r1)}`);
     check("the request shows what was asked and how long it has waited", asked.text.includes("You asked: 12 nights from 26 Dec, 4 people, 2 rooms.") && asked.text.includes("waiting 3 days"), asked.text.slice(0, 300));
-    let home = await admin.get("/");
+    const home = await admin.get("/");
     check("Follow-ups lists it under Waiting on supplier", section(home, "Waiting on supplier").includes("Karnataka and Kerala (test)") && !section(home, "Your move").includes("Karnataka and Kerala (test)"));
+  },
 
+  async q() {
+    const { admin, plus, today, section, iPage, inq, requests, pdf } = await rounds();
     const empty = await admin.submit(iPage, 'name="backOn"', { backOn: today });
     check("an answer with no file and no note is refused", empty.text.includes("Add their file, or a line about what came back.") && (await requests())[0].status === "open", empty.text.slice(0, 200));
     const early = await admin.submit(iPage, 'name="backOn"', { backOn: plus(-5), note: "x" });
     check("an answer dated before the request is refused", early.text.includes("can't be before the day it was sent") && (await requests())[0].status === "open", early.text.slice(0, 200));
     const sinceBefore = (await inq()).stageSince.getTime();
-    const filesOn = !start.text.includes("file storage is not connected");
+    const filesOn = !empty.text.includes("file storage is not connected");
     const answer = await admin.submit(iPage, 'name="backOn"', { backOn: plus(-1), note: "Two hotel options, price for 4 people.", ...(filesOn ? { file: pdf("FINAL Karnataka Kerala Skeletal Itinerary.pdf") } : {}) });
     const [r1b] = await requests();
-    i = await inq();
+    const i = await inq();
     check(
       "the supplier's answer is saved with their file, and the move comes back to us without the stage changing",
       answer.text.includes("answer is saved. Your move.") && r1b.status === "answered" && r1b.backOn === plus(-1) && r1b.answerNote === "Two hotel options, price for 4 people." && i.stage === "with_supplier" && i.openRequests === 0 && answer.text.includes("your move since today") && i.stageSince.getTime() > sinceBefore &&
@@ -746,7 +750,7 @@ const PHASES = {
       `${answer.text.slice(0, 200)} ${JSON.stringify(r1b)}`,
     );
     check("the request reads: answered, how long it took, what came back", answer.text.includes("answered") && answer.text.includes("(2 days)") && answer.text.includes("Came back: Two hotel options, price for 4 people."));
-    home = await admin.get("/");
+    const home = await admin.get("/");
     check("Follow-ups now lists it under Your move, not Waiting on supplier", section(home, "Your move").includes("Karnataka and Kerala (test)") && !section(home, "Waiting on supplier").includes("Karnataka and Kerala (test)"));
     if (filesOn) {
       const mineGet = await fetch(`${BASE}${iPage}/requests/${r1b._id}/file`, { headers: { cookie: admin.header() } });
@@ -759,8 +763,8 @@ const PHASES = {
     }
   },
 
-  async q() {
-    const { admin, today, iPage, inq, requests, versions, history, pdf } = await rounds();
+  async r() {
+    const { admin, today, iPage, inq, requests, versions, pdf } = await rounds();
     const [r1b] = await requests();
     let i;
     const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
@@ -785,7 +789,12 @@ const PHASES = {
     [v1] = await versions();
     i = await inq();
     check("the customer's changes are recorded and the move comes back to us", changes.text.includes("asked for changes to Itinerary v1. Your move.") && v1.status === "changes" && v1.answer === "Swap the Munnar hotel." && i.stage === "with_customer" && i.openVersions === 0 && changes.text.includes("your move") && changes.text.includes("They want: Swap the Munnar hotel."), changes.text.slice(0, 200));
+  },
 
+  async s() {
+    const { admin, today, iPage, inq, versions, history, pdf } = await rounds();
+    let i;
+    const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
     const second = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 22 nights", note: "Munnar hotel swapped." }, "Save and mark as sent today");
     let all = await versions();
     check("'Save and mark as sent today' does both: Itinerary v2 is with the customer", second.text.includes("Itinerary v2 is saved and marked as sent today.") && all.length === 2 && all[1].no === 2 && all[1].status === "sent" && all[1].sentOn === today && (await inq()).openVersions === 1, second.text.slice(0, 200));
@@ -804,7 +813,7 @@ const PHASES = {
     check("the customer accepting an itinerary moves the inquiry to Itinerary agreed, our move", yes.text.includes("the customer accepted Itinerary v3.") && (await versions())[2].status === "accepted" && i.stage === "itinerary_agreed" && i.openVersions === 0 && yes.text.includes("your move"), yes.text.slice(0, 200));
   },
 
-  async r() {
+  async t() {
     const { admin, today, supplier, iPage, inq, requests, versions, history } = await rounds();
     let i;
     const price = await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, sentOn: today });
@@ -963,17 +972,24 @@ const PHASES = {
 
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES) : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p q r e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r s t e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;
 for (phase of wanted) {
   console.log(`\n== phase ${phase}`);
   state.results = state.results.filter((r) => r.phase !== phase); // a phase run again replaces its earlier results
+  // Written down before the phase starts and ticked when it ends, so a phase that is cut short shows as a failure.
+  const finished = { phase, name: `phase ${phase} ran to the end`, ok: false };
+  if (phase !== "z") {
+    state.results.push(finished);
+    saveState();
+  }
   try {
     failures += (await PHASES[phase]()) ?? 0;
+    finished.ok = true;
   } catch (e) {
-    check(`phase ${phase} ran to the end`, false, e.stack ?? e.message);
+    console.log(`FAIL  phase ${phase} ran to the end  [${String(e.stack ?? e.message).slice(0, 400)}]`);
   }
   if (phase !== "z") saveState();
 }
