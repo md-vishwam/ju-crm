@@ -1,17 +1,22 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addNoteAction, followUpAction, markLostAction, packagesSentAction, setStageAction } from "../actions";
+import { CustomerVersions, SupplierRequests } from "./rounds";
 import { InquiryLine } from "@/components/inquiry-row";
 import { PendingButton } from "@/components/pending-button";
 import { Notes, one, sydney } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { normalisePhone, whatsappLink } from "@/lib/contact";
+import { filesEnabled } from "@/lib/files";
 import { customerInquiries, loadInquiry } from "@/lib/inquiries";
 import {
-  budgetText, datesText, daysInStage, daysText, FLIGHTS, followUpBucket, followUpText, formatDay, isOpen, KIND, LOST, nights, partyText, SOURCE, STAGE, STAGES, sydneyDay, TRIP_TYPE, WAITING_ON,
+  budgetText, datesText, daysInStage, daysText, FLIGHTS, followUpBucket, followUpText, formatDay, isOpen, KIND, LOST, nights, partyText, SOURCE, STAGE, STAGES, sydneyDay, TRIP_TYPE,
 } from "@/lib/inquiry-rules";
 import { nightsText, sortForInquiry } from "@/lib/package-rules";
 import { listPackages } from "@/lib/packages";
+import { waitingOn } from "@/lib/round-rules";
+import { loadRounds } from "@/lib/rounds";
+import { listSuppliers } from "@/lib/suppliers";
 import { travellerLabel } from "@/lib/traveller-label";
 import type { InquiryStage } from "@/lib/types";
 
@@ -22,8 +27,10 @@ const KIND_STYLE: Record<string, string> = {
   note: "bg-emerald-100 text-emerald-900",
   edited: "bg-slate-200 text-slate-700",
   packages: "bg-violet-100 text-violet-900",
+  supplier: "bg-amber-100 text-amber-900",
+  version: "bg-teal-100 text-teal-900",
 };
-const KIND_LABEL: Record<string, string> = { created: "Added", stage: "Stage", follow_up: "Follow-up", note: "Note", edited: "Edit", packages: "Packages" };
+const KIND_LABEL: Record<string, string> = { created: "Added", stage: "Stage", follow_up: "Follow-up", note: "Note", edited: "Edit", packages: "Packages", supplier: "Supplier", version: "Version" };
 
 /** One package to tick, with a link to open it. */
 function PackageChoice({ id, name, about, match }: { id: string; name: string; about: string; match: boolean }) {
@@ -49,7 +56,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
   const found = await loadInquiry(id);
   if (!found) notFound();
   const { inquiry: i, customer, history } = found;
-  const [theirs, library] = await Promise.all([customerInquiries(customer._id), listPackages({ activeOnly: true })]);
+  const [theirs, library, rounds, suppliers] = await Promise.all([customerInquiries(customer._id), listPackages({ activeOnly: true }), loadRounds(i._id), listSuppliers({ activeOnly: true })]);
   const others = theirs.filter((o) => o._id !== i._id);
   // Packages for the same places come first. A long library is folded away after them.
   const choices = sortForInquiry(library, i.destinations);
@@ -60,7 +67,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
   const today = sydneyDay(now);
   const stage = STAGE[i.stage];
   const open = isOpen(i.stage);
-  const waiting = WAITING_ON[i.stage];
+  const waiting = waitingOn(i);
   const days = daysInStage(i.stageSince, now);
   const n = nights(i);
   const going = customer.travellers.filter((t) => i.travellerIds.includes(t.id));
@@ -207,6 +214,9 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
               </p>
             )}
           </section>
+
+          <SupplierRequests inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} requests={rounds.requests} suppliers={suppliers} />
+          <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} title={i.destinations} />
 
           <section className="order-3 min-w-0 rounded-2xl border border-line bg-card p-5 lg:order-none">
             <h2 className="font-display text-xl text-navy">History</h2>

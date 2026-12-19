@@ -3,7 +3,8 @@ import type { Filter } from "mongodb";
 import { z } from "zod";
 import { CrmError, customerSearch, newId } from "./customers";
 import { collections } from "./db";
-import { changedFields, daysBetween, formatDay, isDay, isOpen, LOST, OPEN_STAGES, SOURCE, STAGE, STAGES, WAITING_ON } from "./inquiry-rules";
+import { changedFields, daysBetween, formatDay, isDay, isOpen, LOST, OPEN_STAGES, SOURCE, STAGE, STAGES } from "./inquiry-rules";
+import { waitingOn } from "./round-rules";
 import type { Session } from "./session";
 import type { ActivityDoc, CustomerDoc, InquiryDoc, InquiryStage, LostReason } from "./types";
 
@@ -284,8 +285,8 @@ export async function followUps(today: string): Promise<FollowUps> {
     overdue: dated.filter((r) => daysBetween(today, r.doc.followUpOn!) < 0),
     today: dated.filter((r) => r.doc.followUpOn === today),
     later: dated.filter((r) => daysBetween(today, r.doc.followUpOn!) > 0),
-    supplier: rows.filter((r) => WAITING_ON[r.doc.stage] === "supplier"),
-    customer: rows.filter((r) => WAITING_ON[r.doc.stage] === "customer"),
-    undated: rows.filter((r) => !r.doc.followUpOn && WAITING_ON[r.doc.stage] === "us"),
+    supplier: rows.filter((r) => waitingOn(r.doc) === "supplier"),
+    customer: rows.filter((r) => waitingOn(r.doc) === "customer"),
+    undated: rows.filter((r) => !r.doc.followUpOn && waitingOn(r.doc) === "us"),
   };
 }

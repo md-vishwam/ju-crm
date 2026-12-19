@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o e f g, then z
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p e f g, then z
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -663,6 +663,124 @@ const PHASES = {
     check("a closed inquiry keeps its list of packages sent but offers none to tick", closed.text.includes("Test Kerala Backwaters (test)") && !closed.html.includes('name="packageIds"'));
   },
 
+  // ------------------------------------------------------------ rounds: suppliers asked, versions for the customer
+  async p() {
+    const { admin, add, plus, today, section } = await crm();
+    const pdf = (name) => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" });
+    await admin.submit("/suppliers", 'name="currency"', { name: "Test Rounds Supplier (test)", country: "India", covers: "Karnataka, Kerala", currency: "INR" });
+    const supplier = await col("suppliers").findOne({ name: "Test Rounds Supplier (test)" });
+    await add({ name: "Test Rounds Example", phone: "0491 570 110", destinations: "Karnataka and Kerala (test)" });
+    const customer = await col("customers").findOne({ phoneKey: "61491570110" });
+    const first = await col("inquiries").findOne({ customerId: customer?._id });
+    const iPage = `/inquiries/${first?._id}`;
+    const inq = () => col("inquiries").findOne({ _id: first._id });
+    const requests = () => col("supplier_requests").find({ inquiryId: first._id }).sort({ createdAt: 1 }).toArray();
+    const versions = () => col("versions").find({ inquiryId: first._id }).sort({ no: 1 }).toArray();
+    const history = async () => (await col("activity").find({ inquiryId: first._id }).sort({ at: 1 }).toArray()).map((a) => a.text);
+
+    const start = await admin.get(iPage);
+    check("a new inquiry shows the two lists empty, and offers suppliers that are still used", !!supplier && start.text.includes("Nothing asked yet.") && start.text.includes("None made yet.") && start.html.includes(`value="${supplier?._id}"`) && start.text.includes("your move"), start.text.slice(0, 200));
+
+    // ---- asking a supplier
+    const future = await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, asked: "x", sentOn: plus(1) });
+    check("a request dated in the future is refused (nothing saved)", future.text.includes("can't be in the future") && (await requests()).length === 0, future.text.slice(0, 200));
+    const asked = await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, asked: "12 nights from 26 Dec, 4 people, 2 rooms.", sentOn: plus(-3) });
+    const [r1] = await requests();
+    let i = await inq();
+    check("asking a supplier is recorded and the inquiry moves to With supplier, waiting on them", asked.text.includes("Noted: Test Rounds Supplier (test) was asked.") && r1?.status === "open" && r1.purpose === "itinerary" && r1.supplierName === "Test Rounds Supplier (test)" && i.stage === "with_supplier" && i.openRequests === 1 && asked.text.includes("waiting on supplier"), `${asked.text.slice(0, 200)} ${JSON.stringify(r1)}`);
+    check("the request shows what was asked and how long it has waited", asked.text.includes("You asked: 12 nights from 26 Dec, 4 people, 2 rooms.") && asked.text.includes("waiting 3 days"), asked.text.slice(0, 300));
+    let home = await admin.get("/");
+    check("Follow-ups lists it under Waiting on supplier", section(home, "Waiting on supplier").includes("Karnataka and Kerala (test)") && !section(home, "Your move").includes("Karnataka and Kerala (test)"));
+
+    const empty = await admin.submit(iPage, 'name="backOn"', { backOn: today });
+    check("an answer with no file and no note is refused", empty.text.includes("Add their file, or a line about what came back.") && (await requests())[0].status === "open", empty.text.slice(0, 200));
+    const early = await admin.submit(iPage, 'name="backOn"', { backOn: plus(-5), note: "x" });
+    check("an answer dated before the request is refused", early.text.includes("can't be before the day it was sent") && (await requests())[0].status === "open", early.text.slice(0, 200));
+    const sinceBefore = (await inq()).stageSince.getTime();
+    const filesOn = !start.text.includes("file storage is not connected");
+    const answer = await admin.submit(iPage, 'name="backOn"', { backOn: plus(-1), note: "Two hotel options, price for 4 people.", ...(filesOn ? { file: pdf("FINAL Karnataka Kerala Skeletal Itinerary.pdf") } : {}) });
+    const [r1b] = await requests();
+    i = await inq();
+    check(
+      "the supplier's answer is saved with their file, and the move comes back to us without the stage changing",
+      answer.text.includes("answer is saved. Your move.") && r1b.status === "answered" && r1b.backOn === plus(-1) && r1b.answerNote === "Two hotel options, price for 4 people." && i.stage === "with_supplier" && i.openRequests === 0 && answer.text.includes("your move since today") && i.stageSince.getTime() > sinceBefore &&
+        (!filesOn || (r1b.file?.name === "FINAL-Karnataka-Kerala-Skeletal-Itinerary.pdf" && (await store.has(r1b.file.key)))),
+      `${answer.text.slice(0, 200)} ${JSON.stringify(r1b)}`,
+    );
+    check("the request reads: answered, how long it took, what came back", answer.text.includes("answered") && answer.text.includes("(2 days)") && answer.text.includes("Came back: Two hotel options, price for 4 people."));
+    home = await admin.get("/");
+    check("Follow-ups now lists it under Your move, not Waiting on supplier", section(home, "Your move").includes("Karnataka and Kerala (test)") && !section(home, "Waiting on supplier").includes("Karnataka and Kerala (test)"));
+    if (filesOn) {
+      const mineGet = await fetch(`${BASE}${iPage}/requests/${r1b._id}/file`, { headers: { cookie: admin.header() } });
+      const body = Buffer.from(await mineGet.arrayBuffer());
+      const anon = await fetch(`${BASE}${iPage}/requests/${r1b._id}/file`, { redirect: "manual" });
+      const anonBody = await anon.text();
+      const wrong = await fetch(`${BASE}/inquiries/${"0".repeat(24)}/requests/${r1b._id}/file`, { headers: { cookie: admin.header() } });
+      await wrong.arrayBuffer();
+      check("the supplier's file comes back exactly to someone signed in, and not to anyone else or under another inquiry", mineGet.status === 200 && body.equals(await store.read(r1b.file.key)) && mineGet.headers.get("content-type") === "application/pdf" && anon.status >= 300 && anon.status < 400 && !anonBody.includes("%PDF") && wrong.status === 404, `${mineGet.status} ${anon.status} ${wrong.status}`);
+    }
+
+    // ---- versions for the customer
+    const bare = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala" });
+    check("a version with no file and no note is refused", bare.text.includes("Add the file you will send, or a note on what this version is.") && (await versions()).length === 0, bare.text.slice(0, 200));
+    const draft = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 22 nights", note: "Two hotel options.", fromRequestId: r1b._id, ...(filesOn ? { file: pdf("Kerala+Karnataka itinerary.pdf") } : {}) });
+    let [v1] = await versions();
+    i = await inq();
+    check(
+      "a version is saved as Itinerary v1, not sent yet, made from the supplier's answer",
+      draft.text.includes("Itinerary v1 is saved, not sent yet.") && v1?.no === 1 && v1.kind === "itinerary" && v1.status === "draft" && v1.fromRequestId === r1b._id && i.stage === "with_supplier" && i.openVersions === 0 && draft.text.includes("Made from Test Rounds Supplier (test)") &&
+        (!filesOn || (v1.file?.name === "Kerala-Karnataka-itinerary.pdf" && (await store.has(v1.file.key)))),
+      `${draft.text.slice(0, 200)} ${JSON.stringify(v1)}`,
+    );
+    const sent = await admin.submit(iPage, "The day you sent it", { sentOn: today });
+    [v1] = await versions();
+    i = await inq();
+    check("marking it as sent moves the inquiry to With customer, waiting on them", sent.text.includes("Itinerary v1 is marked as sent.") && v1.status === "sent" && v1.sentOn === today && i.stage === "with_customer" && i.openVersions === 1 && sent.text.includes("waiting on customer") && !sent.html.includes("Discard it"), sent.text.slice(0, 200));
+    const noText = await admin.submit(iPage, 'name="answer"', { answer: "changes", on: today });
+    check("'asked for changes' needs to say what", noText.text.includes("Say what they want changed.") && (await versions())[0].status === "sent", noText.text.slice(0, 200));
+    const changes = await admin.submit(iPage, 'name="answer"', { answer: "changes", text: "Swap the Munnar hotel.", on: today });
+    [v1] = await versions();
+    i = await inq();
+    check("the customer's changes are recorded and the move comes back to us", changes.text.includes("asked for changes to Itinerary v1. Your move.") && v1.status === "changes" && v1.answer === "Swap the Munnar hotel." && i.stage === "with_customer" && i.openVersions === 0 && changes.text.includes("your move") && changes.text.includes("They want: Swap the Munnar hotel."), changes.text.slice(0, 200));
+
+    const second = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 22 nights", note: "Munnar hotel swapped." }, "Save and mark as sent today");
+    let all = await versions();
+    check("'Save and mark as sent today' does both: Itinerary v2 is with the customer", second.text.includes("Itinerary v2 is saved and marked as sent today.") && all.length === 2 && all[1].no === 2 && all[1].status === "sent" && all[1].sentOn === today && (await inq()).openVersions === 1, second.text.slice(0, 200));
+    await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 21 nights", note: "One night less in Kochi." }, "Save and mark as sent today");
+    all = await versions();
+    check("sending a newer version replaces an older one the customer never answered", all.length === 3 && all[1].status === "replaced" && all[2].status === "sent" && (await inq()).openVersions === 1 && (await history()).some((h) => h.includes("It replaces Itinerary v2")), JSON.stringify(all.map((v) => v.status)));
+    if (filesOn) {
+      await admin.submit(iPage, 'name="fromRequestId"', { title: "Thrown away", file: pdf("Wrong file.pdf") });
+      const wrongOne = (await versions())[3];
+      const gone = await admin.submit(iPage, "Discard it", {});
+      const after = (await versions())[3];
+      check("a version made by mistake can be discarded before sending; its file is removed", gone.text.includes("Itinerary v4 is discarded.") && after.status === "discarded" && !after.file && !(await store.has(wrongOne.file.key)) && (await inq()).openVersions === 1, `${gone.text.slice(0, 200)} ${JSON.stringify(after)}`);
+    }
+    const yes = await admin.submit(iPage, 'name="answer"', { answer: "accepted", text: "Go ahead and price it.", on: today });
+    i = await inq();
+    check("the customer accepting an itinerary moves the inquiry to Itinerary agreed, our move", yes.text.includes("the customer accepted Itinerary v3.") && (await versions())[2].status === "accepted" && i.stage === "itinerary_agreed" && i.openVersions === 0 && yes.text.includes("your move"), yes.text.slice(0, 200));
+
+    // ---- the price round, through to approved
+    const price = await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, sentOn: today });
+    const r2 = (await requests())[1];
+    check("after the itinerary is agreed, a new request is for a price and moves the inquiry to Quote requested", r2?.purpose === "price" && (await inq()).stage === "quote_requested" && price.text.includes("asked for a price"), JSON.stringify(r2));
+    await admin.submit(iPage, 'name="backOn"', { backOn: today, note: "INR 767,856 for 4 people including GST." });
+    const quote = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 21 nights", note: "AUD 3,685 per person." }, "Save and mark as sent today");
+    const q = (await versions()).at(-1);
+    check("the next version is a quote, and sending it moves the inquiry to Quote sent", q.kind === "quote" && q.status === "sent" && (await inq()).stage === "quote_sent" && quote.text.includes(`Quote v${q.no} is saved and marked as sent today.`), `${JSON.stringify(q)} ${quote.text.slice(0, 200)}`);
+    const approved = await admin.submit(iPage, 'name="answer"', { answer: "accepted", on: today });
+    i = await inq();
+    const lines = await history();
+    check("the customer accepting the quote makes the inquiry Approved", approved.text.includes(`the customer accepted Quote v${q.no}.`) && i.stage === "approved" && i.openVersions === 0, approved.text.slice(0, 200));
+    check(
+      "the history tells the whole story in order, with each stage change after the step that caused it",
+      ["Asked Test Rounds Supplier (test) for an itinerary.", "Stage: New → With supplier.", "Test Rounds Supplier (test) answered", "Itinerary v1 added", "Itinerary v1 sent to the customer.", "Stage: With supplier → With customer.", "The customer asked for changes to Itinerary v1: Swap the Munnar hotel.", "The customer accepted Itinerary v3.", "Stage: With customer → Itinerary agreed.", "Asked Test Rounds Supplier (test) for a price.", "Stage: Itinerary agreed → Quote requested.", "Stage: Quote requested → Quote sent.", "Stage: Quote sent → Approved."]
+        .reduce((at, want) => (at < 0 ? at : lines.findIndex((l, n) => n >= at && l.startsWith(want)) < 0 ? -1 : lines.findIndex((l, n) => n >= at && l.startsWith(want)) + 1), 0) > 0,
+      lines.join(" | ").slice(0, 900),
+    );
+    check("an approved inquiry keeps both lists but offers nothing more to add", approved.text.includes("Itinerary v1") && approved.text.includes("Test Rounds Supplier (test)") && !approved.html.includes('name="supplierId"') && !approved.html.includes('name="fromRequestId"') && !approved.html.includes('name="answer"'));
+  },
+
   // ------------------------------------------------------------ change password
   async e() {
     const admin = new Browser("admin");
@@ -734,6 +852,16 @@ const PHASES = {
     };
     // Test customers (by their made-up emails and reserved phone numbers) with their inquiries and history.
     const testCustomers = (await col("customers").find({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] }, { projection: { _id: 1 } }).toArray()).map((c) => c._id);
+    // Their rounds first: what was asked of suppliers, the versions made, and the files of both.
+    const testInquiries = (await col("inquiries").find({ customerId: { $in: testCustomers } }, { projection: { _id: 1 } }).toArray()).map((q) => q._id);
+    removed.roundFiles = 0;
+    for (const id of testInquiries)
+      for (const key of await store.list(`inquiries/${id}/`)) {
+        await store.remove(key);
+        removed.roundFiles++;
+      }
+    removed.requests = (await col("supplier_requests").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
+    removed.versions = (await col("versions").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.activity = (await col("activity").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.inquiries = (await col("inquiries").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.customers = (await col("customers").deleteMany({ _id: { $in: testCustomers } })).deletedCount;
@@ -756,7 +884,9 @@ const PHASES = {
     await col("settings").updateOne({ _id: "settings" }, { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } });
     console.log("removed:", JSON.stringify(removed));
     const left = {};
-    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters", "packages", "suppliers"]) left[n] = await col(n).countDocuments();
+    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters", "packages", "suppliers", "supplier_requests", "versions"]) left[n] = await col(n).countDocuments();
+    let roundFilesLeft = 0;
+    for (const id of testInquiries) roundFilesLeft += (await store.list(`inquiries/${id}/`)).length;
     let filesLeft = existsSync(".data/files/packages") ? readdirSync(".data/files/packages").filter((d) => testPackages.includes(d)).length : 0;
     for (const id of testPackages) filesLeft += (await store.list(`packages/${id}/`)).length;
     if (R2) left.filesInBucket = (await store.list("")).length;
@@ -767,12 +897,15 @@ const PHASES = {
       (await col("customers").countDocuments({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] })) +
       (await col("inquiries").countDocuments({ destinations: /\(test\)$/ })) +
       (await col("activity").countDocuments({ customerId: { $in: testCustomers } })) +
+      (await col("supplier_requests").countDocuments({ customerId: { $in: testCustomers } })) +
+      (await col("versions").countDocuments({ customerId: { $in: testCustomers } })) +
+      roundFilesLeft +
       (await col("packages").countDocuments({ name: /\(test\)$/ })) +
       (await col("suppliers").countDocuments({ name: /\(test\)$/ })) +
       filesLeft;
     const dbs = (await client.db("admin").command({ listDatabases: 1, nameOnly: true })).databases.map((d) => d.name);
     const s = await col("settings").findOne({ _id: "settings" });
-    check("clean-up: no test people, customers, inquiries, packages, files, suppliers, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
+    check("clean-up: no test people, customers, inquiries, rounds, packages, files, suppliers, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
     check(`clean-up: problem alerts go to ${ALERT_TO} only`, s?.alertEmails?.join() === ALERT_TO && !s.updatedBy, JSON.stringify(s));
     console.log(`left in ${dbName}:`, JSON.stringify(left), "| databases:", dbs.join(", "));
     const failed = state.results.filter((r) => !r.ok);
@@ -784,7 +917,7 @@ const PHASES = {
 
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES) : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;

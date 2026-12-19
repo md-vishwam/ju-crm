@@ -20,8 +20,11 @@ async function main() {
   await c.activity.createIndex({ inquiryId: 1, at: -1 });
   await c.packages.createIndex({ active: -1, name: 1 });
   await c.suppliers.createIndex({ active: -1, name: 1 });
+  await c.supplierRequests.createIndex({ inquiryId: 1, createdAt: 1 });
+  // Version numbers run 1, 2, 3 within an inquiry; two people adding at once can't both get the same one.
+  await c.versions.createIndex({ inquiryId: 1, no: 1 }, { unique: true });
 
-  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox, customers: c.customers, inquiries: c.inquiries, activity: c.activity, packages: c.packages, suppliers: c.suppliers })) {
+  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox, customers: c.customers, inquiries: c.inquiries, activity: c.activity, packages: c.packages, supplier_requests: c.supplierRequests, versions: c.versions, suppliers: c.suppliers })) {
     console.log(name.padEnd(12), (await col.indexes()).map((i) => i.name).join(", "));
   }
   await (await getClient()).close();

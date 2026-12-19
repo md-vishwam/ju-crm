@@ -7,6 +7,9 @@ import { requireUser } from "@/lib/auth";
 import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } from "@/lib/customers";
 import { addNote, createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
+import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, markVersionSent, recordCustomerAnswer, RequestInput, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
+import { versionName } from "@/lib/round-rules";
+import { uploaded } from "@/lib/uploads";
 
 export interface InquiryFormState {
   /** Goes up with every answer, so the form shows what was typed again. */
@@ -101,18 +104,20 @@ export async function saveInquiryAction(prev: InquiryFormState, f: FormData): Pr
 const id = (f: FormData) => z.string().regex(/^[0-9a-f]{24}$/).parse(str(f, "id"));
 
 /** Runs a change on one inquiry, then comes back to its page with a note or the problem. */
-async function run(f: FormData, fn: (inquiryId: string) => Promise<string>): Promise<never> {
+/** Runs one change to an inquiry and goes back to its page with what happened. `at` is the part of the page to land on. */
+async function run(f: FormData, fn: (inquiryId: string) => Promise<string>, at = ""): Promise<never> {
   const inquiryId = id(f);
+  const hash = at ? `#${at}` : "";
   let note: string;
   try {
     note = await fn(inquiryId);
   } catch (e) {
-    if (e instanceof CrmError) redirect(`/inquiries/${inquiryId}?error=${encodeURIComponent(e.message)}`);
-    if (e instanceof z.ZodError) redirect(`/inquiries/${inquiryId}?error=${encodeURIComponent(firstIssue(e))}`);
+    if (e instanceof CrmError) redirect(`/inquiries/${inquiryId}?error=${encodeURIComponent(e.message)}${hash}`);
+    if (e instanceof z.ZodError) redirect(`/inquiries/${inquiryId}?error=${encodeURIComponent(firstIssue(e))}${hash}`);
     throw e;
   }
   revalidatePath("/inquiries");
-  redirect(`/inquiries/${inquiryId}?note=${encodeURIComponent(note)}`);
+  redirect(`/inquiries/${inquiryId}?note=${encodeURIComponent(note)}${hash}`);
 }
 
 export async function setStageAction(f: FormData) {
@@ -158,4 +163,79 @@ export async function packagesSentAction(f: FormData) {
     const names = await recordPackagesSent(user, inquiryId, ids);
     return names.length === 1 ? `Noted: ${names[0]} was sent.` : `Noted: ${names.length} packages were sent.`;
   });
+}
+
+// ---------------------------------------------------------------- rounds: suppliers, and versions for the customer
+
+const itemId = (f: FormData, k: string) => z.string().regex(/^[0-9a-f]{24}$/, "That item is not there. Reload the page and try again.").parse(str(f, k));
+
+export async function askSupplierAction(f: FormData) {
+  const user = await requireUser();
+  return run(
+    f,
+    async (inquiryId) => {
+      const input = RequestInput.parse({ supplierId: str(f, "supplierId"), purpose: str(f, "purpose"), asked: str(f, "asked"), sentOn: str(f, "sentOn") });
+      const name = await addSupplierRequest(user, inquiryId, input, sydneyDay(new Date()));
+      return `Noted: ${name} was asked.`;
+    },
+    "suppliers",
+  );
+}
+
+export async function supplierAnswerAction(f: FormData) {
+  const user = await requireUser();
+  return run(
+    f,
+    async (inquiryId) => {
+      const input = SupplierAnswerInput.parse({ backOn: str(f, "backOn"), note: str(f, "note") });
+      const name = await answerSupplierRequest(user, inquiryId, itemId(f, "requestId"), input, uploaded(f.get("file")), sydneyDay(new Date()));
+      return `${name}'s answer is saved. Your move.`;
+    },
+    "suppliers",
+  );
+}
+
+export async function cancelRequestAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => `The request to ${await cancelSupplierRequest(user, inquiryId, itemId(f, "requestId"))} is cancelled.`, "suppliers");
+}
+
+export async function addVersionAction(f: FormData) {
+  const user = await requireUser();
+  return run(
+    f,
+    async (inquiryId) => {
+      const input = VersionInput.parse({ kind: str(f, "kind"), title: str(f, "title"), note: str(f, "note"), fromRequestId: str(f, "fromRequestId") });
+      const version = await addVersion(user, inquiryId, input, uploaded(f.get("file")));
+      // "Save and mark as sent today" does both steps.
+      if (str(f, "then") !== "sent") return `${versionName(version)} is saved, not sent yet.`;
+      const today = sydneyDay(new Date());
+      await markVersionSent(user, inquiryId, version._id, today, today);
+      return `${versionName(version)} is saved and marked as sent today.`;
+    },
+    "versions",
+  );
+}
+
+export async function versionSentAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => `${await markVersionSent(user, inquiryId, itemId(f, "versionId"), str(f, "sentOn"), sydneyDay(new Date()))} is marked as sent.`, "versions");
+}
+
+export async function discardVersionAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => `${await discardVersion(user, inquiryId, itemId(f, "versionId"))} is discarded.`, "versions");
+}
+
+export async function customerAnswerAction(f: FormData) {
+  const user = await requireUser();
+  return run(
+    f,
+    async (inquiryId) => {
+      const input = CustomerAnswerInput.parse({ answer: str(f, "answer"), text: str(f, "text"), on: str(f, "on") });
+      const { name, accepted } = await recordCustomerAnswer(user, inquiryId, itemId(f, "versionId"), input, sydneyDay(new Date()));
+      return accepted ? `Noted: the customer accepted ${name}.` : `Noted: the customer asked for changes to ${name}. Your move.`;
+    },
+    "versions",
+  );
 }

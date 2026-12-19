@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { daysInStage, daysText, followUpBucket, followUpText, formatDay, isOpen, STAGE, WAITING_ON } from "@/lib/inquiry-rules";
+import { daysInStage, daysText, followUpBucket, followUpText, formatDay, isOpen, STAGE } from "@/lib/inquiry-rules";
+import { waitingOn } from "@/lib/round-rules";
 import type { InquiryRow } from "@/lib/inquiries";
 
 const FOLLOW_UP_STYLE = { overdue: "text-red-800 font-semibold", today: "text-amber-800 font-semibold", later: "text-muted", none: "text-muted" } as const;
@@ -9,7 +10,7 @@ export function InquiryLine({ row, today, now, showCustomer = true }: { row: Inq
   const i = row.doc;
   const stage = STAGE[i.stage];
   const bucket = followUpBucket(i.followUpOn, today);
-  const waiting = WAITING_ON[i.stage];
+  const waiting = waitingOn(i);
   const days = daysInStage(i.stageSince, now);
   return (
     <Link href={`/inquiries/${i._id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-line bg-card px-4 py-3 text-sm hover:border-navy">

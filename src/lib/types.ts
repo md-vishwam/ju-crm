@@ -136,6 +136,13 @@ export interface InquiryDoc {
   followUpNote?: string;
   /** Packages sent to the customer, oldest first. The name is kept as it was when sent. */
   packagesSent?: { packageId: string; name: string; at: Date; by: string }[];
+  /**
+   * Supplier requests still waiting for an answer, and versions the customer has not answered yet.
+   * Absent until the first request or version is added; kept in step by lib/rounds.ts. They decide
+   * whose move it is (see waitingOn in round-rules.ts).
+   */
+  openRequests?: number;
+  openVersions?: number;
   createdAt: Date;
   createdBy: string;
   updatedAt: Date;
@@ -150,7 +157,7 @@ export interface ActivityDoc {
   at: Date;
   by: string;
   byName: string;
-  kind: "created" | "stage" | "follow_up" | "note" | "edited" | "packages";
+  kind: "created" | "stage" | "follow_up" | "note" | "edited" | "packages" | "supplier" | "version";
   text: string;
 }
 
@@ -210,6 +217,65 @@ export interface SupplierDoc {
   notes?: string;
   /** False: no longer used, so hidden from the lists you pick from. */
   active: boolean;
+  createdAt: Date;
+  createdBy: string;
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+// ---------------------------------------------------------------- itinerary rounds
+
+/** Something asked of a supplier for an inquiry, and what came back. */
+export interface SupplierRequestDoc {
+  _id: string;
+  inquiryId: string;
+  customerId: string;
+  supplierId: string;
+  /** The supplier's name as it was when asked. */
+  supplierName: string;
+  /** An itinerary to be worked out, or a price for the one the customer agreed to. */
+  purpose: "itinerary" | "price";
+  /** What was asked, in Pathik's words. */
+  asked?: string;
+  /** The day it was sent, YYYY-MM-DD in Sydney. */
+  sentOn: string;
+  status: "open" | "answered" | "cancelled";
+  /** The day their answer came back. */
+  backOn?: string;
+  /** Their itinerary or quote, as they sent it. */
+  file?: StoredFile;
+  /** What came back, in a line or two. */
+  answerNote?: string;
+  createdAt: Date;
+  createdBy: string;
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+/**
+ * One version made for the customer: the file Journeys Unlimited sends. Without prices it is an
+ * itinerary; with prices it is a quote. Once sent it never changes; the next round is a new version.
+ */
+export interface VersionDoc {
+  _id: string;
+  inquiryId: string;
+  customerId: string;
+  /** 1, 2, 3 within the inquiry. */
+  no: number;
+  kind: "itinerary" | "quote";
+  title: string;
+  /** The Journeys Unlimited file. */
+  file?: StoredFile;
+  /** What is in this version, or what changed from the last one. Staff only. */
+  note?: string;
+  /** The supplier answer it was made from. */
+  fromRequestId?: string;
+  /** "replaced": it was with the customer, unanswered, when a newer version was sent. */
+  status: "draft" | "sent" | "accepted" | "changes" | "replaced" | "discarded";
+  sentOn?: string;
+  answeredOn?: string;
+  /** What the customer said: what to change, or a word with their yes. */
+  answer?: string;
   createdAt: Date;
   createdBy: string;
   updatedAt: Date;
