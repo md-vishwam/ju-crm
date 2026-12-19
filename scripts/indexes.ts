@@ -18,8 +18,10 @@ async function main() {
   await c.inquiries.createIndex({ stage: 1, followUpOn: 1 });
   await c.inquiries.createIndex({ updatedAt: -1 });
   await c.activity.createIndex({ inquiryId: 1, at: -1 });
+  await c.packages.createIndex({ active: -1, name: 1 });
+  await c.suppliers.createIndex({ active: -1, name: 1 });
 
-  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox, customers: c.customers, inquiries: c.inquiries, activity: c.activity })) {
+  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox, customers: c.customers, inquiries: c.inquiries, activity: c.activity, packages: c.packages, suppliers: c.suppliers })) {
     console.log(name.padEnd(12), (await col.indexes()).map((i) => i.name).join(", "));
   }
   await (await getClient()).close();

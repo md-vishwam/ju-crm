@@ -5,9 +5,9 @@
  * back. Emails are not sent on a computer with no email key, so links and codes are read from the
  * outbox. Everything it makes uses @example.invalid addresses and is removed by the last phase.
  *
- *   npm run build && npx next start -p 3100        # in one terminal
+ *   npm run build && FILES_ON_DISK=1 npx next start -p 3100   # in one terminal (the setting lets uploads be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l e f g, then z
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o e f g, then z
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -17,7 +17,7 @@
 import { MongoClient } from "mongodb";
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -125,7 +125,11 @@ class Browser {
       const a = attrs(b[1]);
       if (a.name) body.append(a.name, a.value ?? "");
     }
-    for (const [k, v] of Object.entries(fields)) body.set(k, v);
+    // A list of values fills a repeated field (days, ticked boxes); a File is an upload.
+    for (const [k, v] of Object.entries(fields)) {
+      body.delete(k);
+      for (const one of Array.isArray(v) ? v : [v]) body.append(k, one);
+    }
     const res = await fetch(BASE + page.path, { method: "POST", body, headers: { cookie: this.header(), origin: BASE }, redirect: "manual" });
     const r = await this.follow(res);
     return { ...r, path: r.hops.at(-1) ?? page.path };
@@ -451,6 +455,137 @@ const PHASES = {
     check("a customer or inquiry that does not exist is answered as not found", missing.every((m) => m.html.includes("NEXT_HTTP_ERROR_FALLBACK;404") && !m.text.includes("Test Asha")), missing.map((m) => m.text.slice(-120)).join(" | "));
   },
 
+  // ------------------------------------------------------------ suppliers
+  async m() {
+    const anon = new Browser("anon2");
+    const closed = [];
+    for (const p of ["/suppliers", "/packages", "/packages/new"]) closed.push((await anon.get(p)).path);
+    check("not signed in: Suppliers, Packages and the add-package form send you to the sign-in page", closed.every((p) => p === "/login"), closed.join(" "));
+    const { admin } = await crm();
+    const mine = () => col("suppliers").find({ name: /\(test\)$/ }).sort({ createdAt: 1 }).toArray();
+    const base = { name: "Test Kerala Partners (test)", country: "India", covers: "Kerala, Goa", contactName: "Test Ravi", phone: "+91 98765 43210", email: "Test-Supplier@Example.invalid", currency: "inr", notes: "Quick on hotels." };
+
+    const page = await admin.get("/suppliers");
+    check("Suppliers opens, with the add form", page.text.includes("Add a supplier") && page.html.includes('href="/suppliers"'), page.text.slice(0, 200));
+    const badCurrency = await admin.submit("/suppliers", 'name="currency"', { ...base, currency: "RUPEES" });
+    check("a currency that is not a three-letter code is refused", badCurrency.text.includes("three-letter code") && (await mine()).length === 0, badCurrency.text.slice(0, 200));
+    const badPhone = await admin.submit("/suppliers", 'name="currency"', { ...base, phone: "12" });
+    check("a bad phone number is refused", badPhone.text.includes("That phone number doesn't look right.") && (await mine()).length === 0, badPhone.text.slice(0, 200));
+    const added = await admin.submit("/suppliers", 'name="currency"', base);
+    const [sup] = await mine();
+    check("adding a supplier opens their page", added.path.startsWith(`/suppliers/${sup?._id}`) && added.text.includes("Test Kerala Partners (test) added."), added.path);
+    check("the currency is stored in capitals, the phone with its country code, the email in lower case", sup?.currency === "INR" && sup?.phoneKey === "919876543210" && sup?.email === "test-supplier@example.invalid" && sup?.active === true && Object.values(sup).every((v) => v !== null), JSON.stringify(sup));
+    check("the supplier's page has a WhatsApp link", added.html.includes("https://wa.me/919876543210"));
+    const saved = await admin.submit(`/suppliers/${sup._id}`, 'name="currency"', { ...base, country: "", currency: "LKR", active: "no" });
+    const after = await col("suppliers").findOne({ _id: sup._id });
+    check("saving changes works; a field left empty is cleared; a supplier can be marked no longer used", saved.text.includes("Saved.") && after.currency === "LKR" && !("country" in after) && after.active === false, JSON.stringify(after));
+    const list = await admin.get("/suppliers?q=kerala");
+    const none = await admin.get("/suppliers?q=zzzz-no-such");
+    check("search finds a supplier by place, shows 'No longer used', and says when nothing matches", list.text.includes("Test Kerala Partners (test)") && list.text.includes("No longer used") && none.text.includes("No supplier matches"));
+    await admin.submit(`/suppliers/${sup._id}`, 'name="currency"', { ...base, active: "yes" });
+    check("a supplier can be brought back into use", (await col("suppliers").findOne({ _id: sup._id })).active === true);
+    const missing = await admin.get("/suppliers/000000000000000000000000");
+    check("a supplier that does not exist is answered as not found", missing.html.includes("NEXT_HTTP_ERROR_FALLBACK;404"));
+  },
+
+  // ------------------------------------------------------------ packages, their files, and packages sent on an inquiry
+  async n() {
+    const { admin } = await crm();
+    const mine = () => col("packages").find({ name: /\(test\)$/ }).sort({ createdAt: 1 }).toArray();
+    const onDisk = (key) => existsSync(path.resolve(".data/files", key));
+    const pdf = (name = "Bali Beaches 6N.PDF") => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" });
+    const docx = () => new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "....[Content_Types].xml....word/document.xml...."], "Sri Lanka.docx", { type: "application/octet-stream" });
+    const png = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])], "map.png", { type: "image/png" });
+    const save = (p, fields) => admin.submit(p, 'name="destinations"', fields);
+
+    const page = await admin.get("/packages");
+    check("Packages opens", page.text.includes("Ready-made itineraries") && page.html.includes('href="/packages/new"'), page.text.slice(0, 200));
+    // The messages on this form appear through JavaScript, which this test does not run: it checks what was saved.
+    await save("/packages/new", { name: "Test Nowhere (test)", destinations: "" });
+    check("a package with no places is refused (nothing saved)", (await mine()).length === 0);
+
+    const typed = await save("/packages/new", {
+      name: "Test Kerala Backwaters (test)", destinations: "Kochi, Munnar, Alleppey, Kerala", nights: "7", summary: "Hills, tea and a night on a houseboat.", notes: "Best October to March.",
+      dayTitle: ["Arrive in Kochi", "", "Munnar"], dayText: ["Meet at the airport.\nEvening at Fort Kochi.", "", "Drive to the hills."],
+    });
+    const [kerala] = await mine();
+    check("a typed package is added and opened", typed.path.startsWith(`/packages/${kerala?._id}`) && typed.text.includes("Package added."), typed.path);
+    check("empty days are dropped, blank fields are left out, and it starts as offered", kerala?.days.length === 2 && kerala.days[1].title === "Munnar" && kerala.nights === 7 && kerala.active === true && !("file" in kerala) && Object.values(kerala).every((v) => v !== null), JSON.stringify(kerala));
+    check("the package page reads day by day, with no file", ["Day 1: Arrive in Kochi", "Evening at Fort Kochi.", "Day 2: Munnar", "Hills, tea and a night on a houseboat.", "7 nights", "Best October to March."].every((t) => typed.text.includes(t)) && !typed.text.includes("Download to send"), typed.text.slice(0, 300));
+
+    const form = await admin.get("/packages/new");
+    if (form.text.includes("file storage is not connected")) {
+      // How the live site behaves until its file storage is connected.
+      await save("/packages/new", { name: "Test Bali Beaches (test)", destinations: "Bali", file: pdf() });
+      check("with no file storage, the form says so and an upload is refused (nothing saved)", (await mine()).length === 1);
+    } else {
+      const withFile = await save("/packages/new", { name: "Test Bali Beaches (test)", destinations: "Bali", nights: "6", file: pdf() });
+      const bali = (await mine())[1];
+      check("a package can be added as a file; the file gets a tidy name", withFile.text.includes("Package added.") && bali?.file?.type === "application/pdf" && bali.file.name === "Bali-Beaches-6N.pdf" && bali.file.size > 20 && onDisk(bali.file.key), JSON.stringify(bali?.file));
+      check("its page offers Open and Download to send", withFile.text.includes("Bali-Beaches-6N.pdf") && withFile.html.includes(`/packages/${bali._id}/file?download=1`) && withFile.text.includes("Open"));
+      const inline = await fetch(`${BASE}/packages/${bali._id}/file`, { headers: { cookie: admin.header() } });
+      const body = Buffer.from(await inline.arrayBuffer());
+      const dl = await fetch(`${BASE}/packages/${bali._id}/file?download=1`, { headers: { cookie: admin.header() } });
+      await dl.arrayBuffer();
+      check(
+        "a signed-in person gets the file back exactly, opened in the browser or downloaded, never guessed at or stored",
+        inline.status === 200 && inline.headers.get("content-type") === "application/pdf" && inline.headers.get("content-disposition").startsWith("inline") && body.equals(readFileSync(path.resolve(".data/files", bali.file.key))) &&
+          dl.headers.get("content-disposition") === 'attachment; filename="Bali-Beaches-6N.pdf"' && inline.headers.get("x-content-type-options") === "nosniff" && inline.headers.get("cache-control").includes("no-store"),
+        `${inline.status} ${inline.headers.get("content-disposition")} | ${dl.headers.get("content-disposition")}`,
+      );
+      const anon = await fetch(`${BASE}/packages/${bali._id}/file`, { redirect: "manual" });
+      const anonBody = await anon.text();
+      check("someone who is not signed in does not get the file", anon.status >= 300 && anon.status < 400 && !anonBody.includes("%PDF"), anon.status);
+
+      await save("/packages/new", { name: "Test Fake File (test)", destinations: "Nowhere", file: new File(["<html><script>alert(1)</script>"], "itinerary.pdf", { type: "application/pdf" }) });
+      check("a file that only claims to be a PDF is refused (nothing saved)", (await mine()).length === 2);
+      const word = await save("/packages/new", { name: "Test Sri Lanka Circuit (test)", destinations: "Sri Lanka", file: docx() });
+      const lanka = (await mine())[2];
+      const wordGet = await fetch(`${BASE}/packages/${lanka._id}/file`, { headers: { cookie: admin.header() } });
+      await wordGet.arrayBuffer();
+      check("a Word file is accepted, and is always downloaded, never opened in the browser", word.text.includes("Package added.") && lanka.file.name === "Sri-Lanka.docx" && wordGet.headers.get("content-disposition").startsWith("attachment") && !word.html.includes(`href="/packages/${lanka._id}/file"`), wordGet.headers.get("content-disposition"));
+
+      const oldKey = bali.file.key;
+      const replaced = await save(`/packages/${bali._id}/edit`, { name: "Test Bali Beaches (test)", destinations: "Bali, Ubud", nights: "6", active: "yes", file: png() });
+      const bali2 = await col("packages").findOne({ _id: bali._id });
+      check("a new file replaces the old one, which is removed from storage", replaced.text.includes("Saved.") && bali2.file.type === "image/png" && bali2.file.key !== oldKey && onDisk(bali2.file.key) && !onDisk(oldKey) && bali2.destinations === "Bali, Ubud", JSON.stringify(bali2.file));
+      await save(`/packages/${bali._id}/edit`, { name: "Test Bali Beaches (test)", destinations: "Bali, Ubud", active: "no", removeFile: "1" });
+      const bali3 = await col("packages").findOne({ _id: bali._id });
+      check("the file can be taken away, a field left empty is cleared, and a package can be marked no longer offered", !("file" in bali3) && !onDisk(bali2.file.key) && !("nights" in bali3) && bali3.active === false, JSON.stringify(bali3));
+    }
+
+    const list = await admin.get("/packages?q=munnar");
+    const none = await admin.get("/packages?q=zzzz-no-such");
+    check("search finds a package by place and says when nothing matches", list.text.includes("Test Kerala Backwaters (test)") && list.text.includes("2 days typed") && !list.text.includes("Test Bali") && none.text.includes("No package matches"));
+  },
+
+  // ------------------------------------------------------------ packages sent on an inquiry
+  async o() {
+    const { admin, add, plus } = await crm();
+    const save = (p, fields) => admin.submit(p, 'name="destinations"', fields);
+    const kerala = await col("packages").findOne({ name: "Test Kerala Backwaters (test)" });
+    await add({ name: "Test Priya Example", phone: "0491 570 157", destinations: "Kerala in January (test)", followUpOn: plus(1) });
+    const customer = await col("customers").findOne({ phoneKey: "61491570157" });
+    const inq = await col("inquiries").findOne({ customerId: customer._id });
+    const iPage = `/inquiries/${inq._id}`;
+    const before = await admin.get(iPage);
+    const offered = before.html.split("<form").find((f) => f.includes('name="packageIds"')) ?? "";
+    check("the inquiry offers the package for the same place, marked as such, and not one that is no longer offered", offered.includes("Test Kerala Backwaters (test)") && textOf(offered).includes("Same place") && !offered.includes("Test Bali Beaches (test)") && before.text.includes("None sent yet."), textOf(offered).slice(0, 300));
+    const nothing = await admin.submit(iPage, 'name="packageIds"', {});
+    check("marking as sent with nothing ticked is refused", nothing.text.includes("Tick the packages you sent.") && !(await col("inquiries").findOne({ _id: inq._id })).packagesSent, nothing.text.slice(0, 200));
+    const sent = await admin.submit(iPage, 'name="packageIds"', { packageIds: kerala._id });
+    const afterSent = await col("inquiries").findOne({ _id: inq._id });
+    check("ticking a package records it and moves a New inquiry to Packages sent", sent.text.includes("Noted: Test Kerala Backwaters (test) was sent.") && afterSent.packagesSent.length === 1 && afterSent.packagesSent[0].name === "Test Kerala Backwaters (test)" && afterSent.stage === "packages_sent", sent.text.slice(0, 200));
+    check("the history shows the packages and the stage change", sent.text.includes("Packages sent: Test Kerala Backwaters (test).") && sent.text.includes("Stage: New → Packages sent."));
+    await save(`/packages/${kerala._id}/edit`, { name: "Test Kerala Hills and Backwaters (test)", destinations: "Kochi, Munnar, Alleppey, Kerala", nights: "7", active: "yes", dayTitle: ["Arrive in Kochi"], dayText: ["Meet at the airport."] });
+    const again = await admin.submit(iPage, 'name="packageIds"', { packageIds: kerala._id });
+    const afterAgain = await col("inquiries").findOne({ _id: inq._id });
+    check("sending again is recorded again; the first keeps the name the package had then", again.text.includes("was sent.") && afterAgain.packagesSent.length === 2 && afterAgain.packagesSent[0].name === "Test Kerala Backwaters (test)" && afterAgain.packagesSent[1].name === "Test Kerala Hills and Backwaters (test)" && afterAgain.stage === "packages_sent");
+    await admin.submit(iPage, 'name="reason"', { reason: "no_reply" });
+    const closed = await admin.get(iPage);
+    check("a closed inquiry keeps its list of packages sent but offers none to tick", closed.text.includes("Test Kerala Backwaters (test)") && !closed.html.includes('name="packageIds"'));
+  },
+
   // ------------------------------------------------------------ change password
   async e() {
     const admin = new Browser("admin");
@@ -525,6 +660,11 @@ const PHASES = {
     removed.activity = (await col("activity").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.inquiries = (await col("inquiries").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.customers = (await col("customers").deleteMany({ _id: { $in: testCustomers } })).deletedCount;
+    // Test packages (with their files on this computer) and suppliers: every one is named "... (test)".
+    const testPackages = (await col("packages").find({ name: /\(test\)$/ }, { projection: { _id: 1 } }).toArray()).map((p) => p._id);
+    for (const id of testPackages) rmSync(path.resolve(".data/files/packages", id), { recursive: true, force: true });
+    removed.packages = (await col("packages").deleteMany({ _id: { $in: testPackages } })).deletedCount;
+    removed.suppliers = (await col("suppliers").deleteMany({ $or: [{ name: /\(test\)$/ }, { email: TEST_EMAIL }] })).deletedCount;
     // With no inquiries left, numbering starts again from the beginning.
     if ((await col("inquiries").countDocuments()) === 0) await col("counters").deleteOne({ _id: "inquiry" });
     await client.db(RESTORE_DB).dropDatabase();
@@ -533,17 +673,21 @@ const PHASES = {
     await col("settings").updateOne({ _id: "settings" }, { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } });
     console.log("removed:", JSON.stringify(removed));
     const left = {};
-    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters"]) left[n] = await col(n).countDocuments();
+    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters", "packages", "suppliers"]) left[n] = await col(n).countDocuments();
+    const filesLeft = existsSync(".data/files/packages") ? readdirSync(".data/files/packages").filter((d) => testPackages.includes(d)).length : 0;
     const testLeft =
       (await col("users").countDocuments({ email: TEST_EMAIL })) +
       (await col("outbox").countDocuments({ to: TEST_EMAIL })) +
       (await col("rate_limits").countDocuments({ _id: /example\.invalid/ })) +
       (await col("customers").countDocuments({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] })) +
       (await col("inquiries").countDocuments({ destinations: /\(test\)$/ })) +
-      (await col("activity").countDocuments({ customerId: { $in: testCustomers } }));
+      (await col("activity").countDocuments({ customerId: { $in: testCustomers } })) +
+      (await col("packages").countDocuments({ name: /\(test\)$/ })) +
+      (await col("suppliers").countDocuments({ name: /\(test\)$/ })) +
+      filesLeft;
     const dbs = (await client.db("admin").command({ listDatabases: 1, nameOnly: true })).databases.map((d) => d.name);
     const s = await col("settings").findOne({ _id: "settings" });
-    check("clean-up: no test people, customers, inquiries, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
+    check("clean-up: no test people, customers, inquiries, packages, files, suppliers, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
     check(`clean-up: problem alerts go to ${ALERT_TO} only`, s?.alertEmails?.join() === ALERT_TO && !s.updatedBy, JSON.stringify(s));
     console.log(`left in ${dbName}:`, JSON.stringify(left), "| databases:", dbs.join(", "));
     const failed = state.results.filter((r) => !r.ok);

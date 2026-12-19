@@ -172,6 +172,33 @@ export async function addNote(user: Session, id: string, text: string): Promise<
   await log(user, i, "note", note);
 }
 
+/**
+ * Notes which packages went to the customer. A New inquiry moves to "Packages sent".
+ * Sending the same package again is recorded again: it happens.
+ */
+export async function recordPackagesSent(user: Session, id: string, packageIds: string[]): Promise<string[]> {
+  const ids = [...new Set(packageIds)].slice(0, 20);
+  if (!ids.length) throw new CrmError("Tick the packages you sent.");
+  const { inquiries, packages } = await collections();
+  const before = await inquiries.findOne({ _id: id }, { projection: { customerId: 1, stage: 1 } });
+  if (!before) throw new CrmError("Inquiry not found.");
+  if (!isOpen(before.stage)) throw new CrmError("This inquiry is closed. Reopen it first.");
+  const found = await packages.find({ _id: { $in: ids } }, { projection: { name: 1 } }).toArray();
+  if (found.length !== ids.length) throw new CrmError("One of those packages is no longer there. Reload the page and try again.");
+  const now = new Date();
+  // In the order they were ticked.
+  const sent = ids.map((pid) => ({ packageId: pid, name: found.find((f) => f._id === pid)!.name, at: now, by: user.uid }));
+  const moves = before.stage === "new";
+  await inquiries.updateOne(
+    { _id: id },
+    { $push: { packagesSent: { $each: sent } }, $set: { updatedAt: now, updatedBy: user.uid, ...(moves ? { stage: "packages_sent" as const, stageSince: now } : {}) } },
+  );
+  const names = sent.map((s) => s.name);
+  await log(user, { _id: id, customerId: before.customerId }, "packages", `Packages sent: ${names.join(", ")}.`, now);
+  if (moves) await log(user, { _id: id, customerId: before.customerId }, "stage", `Stage: ${STAGE.new.label} → ${STAGE.packages_sent.label}.`, new Date(now.getTime() + 1));
+  return names;
+}
+
 // ---------------------------------------------------------------- reading
 
 export async function loadInquiry(id: string) {

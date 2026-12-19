@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addNoteAction, followUpAction, markLostAction, setStageAction } from "../actions";
+import { addNoteAction, followUpAction, markLostAction, packagesSentAction, setStageAction } from "../actions";
 import { InquiryLine } from "@/components/inquiry-row";
 import { PendingButton } from "@/components/pending-button";
 import { Notes, one, sydney } from "@/components/ui";
@@ -10,6 +10,8 @@ import { customerInquiries, loadInquiry } from "@/lib/inquiries";
 import {
   budgetText, datesText, daysInStage, daysText, FLIGHTS, followUpBucket, followUpText, formatDay, isOpen, KIND, LOST, nights, partyText, SOURCE, STAGE, STAGES, sydneyDay, TRIP_TYPE, WAITING_ON,
 } from "@/lib/inquiry-rules";
+import { nightsText, sortForInquiry } from "@/lib/package-rules";
+import { listPackages } from "@/lib/packages";
 import { travellerLabel } from "@/lib/traveller-label";
 import type { InquiryStage } from "@/lib/types";
 
@@ -19,8 +21,26 @@ const KIND_STYLE: Record<string, string> = {
   follow_up: "bg-amber-100 text-amber-900",
   note: "bg-emerald-100 text-emerald-900",
   edited: "bg-slate-200 text-slate-700",
+  packages: "bg-violet-100 text-violet-900",
 };
-const KIND_LABEL: Record<string, string> = { created: "Added", stage: "Stage", follow_up: "Follow-up", note: "Note", edited: "Edit" };
+const KIND_LABEL: Record<string, string> = { created: "Added", stage: "Stage", follow_up: "Follow-up", note: "Note", edited: "Edit", packages: "Packages" };
+
+/** One package to tick, with a link to open it. */
+function PackageChoice({ id, name, about, match }: { id: string; name: string; about: string; match: boolean }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <label className="flex items-center gap-2">
+        <input type="checkbox" name="packageIds" value={id} />
+        <span className="font-medium">{name}</span>
+      </label>
+      <span className="text-xs text-muted">{about}</span>
+      {match && <span className="pill bg-emerald-100 text-emerald-900">Same place</span>}
+      <Link href={`/packages/${id}`} target="_blank" className="text-xs text-navy underline">
+        Open
+      </Link>
+    </span>
+  );
+}
 
 export default async function InquiryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser();
@@ -29,7 +49,13 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
   const found = await loadInquiry(id);
   if (!found) notFound();
   const { inquiry: i, customer, history } = found;
-  const others = (await customerInquiries(customer._id)).filter((o) => o._id !== i._id);
+  const [theirs, library] = await Promise.all([customerInquiries(customer._id), listPackages({ activeOnly: true })]);
+  const others = theirs.filter((o) => o._id !== i._id);
+  // Packages for the same places come first. A long library is folded away after them.
+  const choices = sortForInquiry(library, i.destinations);
+  const shown = choices.some((c) => c.match) ? choices.filter((c) => c.match) : choices.slice(0, 6);
+  const folded = choices.filter((c) => !shown.includes(c));
+  const sent = i.packagesSent ?? [];
   const now = new Date();
   const today = sydneyDay(now);
   const stage = STAGE[i.stage];
@@ -123,6 +149,62 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
                 <h3 className="text-xs text-muted">Notes</h3>
                 <p className="mt-1 text-sm whitespace-pre-wrap">{i.notes}</p>
               </div>
+            )}
+          </section>
+
+          <section className="order-1 min-w-0 rounded-2xl border border-line bg-card p-5 lg:order-none">
+            <h2 className="font-display text-xl text-navy">Packages</h2>
+            {sent.length > 0 ? (
+              <ul className="mt-2 flex flex-col gap-1 text-sm">
+                {sent.map((s, n) => (
+                  <li key={n}>
+                    <Link href={`/packages/${s.packageId}`} className="font-medium text-navy underline">
+                      {s.name}
+                    </Link>
+                    <span className="text-muted"> · sent {sydney(s.at, false)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-sm text-muted">None sent yet.</p>
+            )}
+            {open && choices.length > 0 && (
+              <form action={packagesSentAction} className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
+                <input type="hidden" name="id" value={i._id} />
+                <fieldset className="flex flex-col gap-2 text-sm">
+                  <legend className="text-xs text-muted">Send the packages yourself for now (each has a file to download), then tick the ones you sent.</legend>
+                  <div className="mt-2 flex flex-col gap-2">
+                    {shown.map(({ pkg, match }) => (
+                      <PackageChoice key={pkg._id} id={pkg._id} name={pkg.name} about={[pkg.destinations, nightsText(pkg.nights)].filter(Boolean).join(" · ")} match={match} />
+                    ))}
+                  </div>
+                  {folded.length > 0 && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer text-xs text-navy underline">
+                        Show the other {folded.length} package{folded.length === 1 ? "" : "s"}
+                      </summary>
+                      <div className="mt-2 flex flex-col gap-2">
+                        {folded.map(({ pkg }) => (
+                          <PackageChoice key={pkg._id} id={pkg._id} name={pkg.name} about={[pkg.destinations, nightsText(pkg.nights)].filter(Boolean).join(" · ")} match={false} />
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </fieldset>
+                <div>
+                  <PendingButton pendingLabel="Saving…" className="btn-line">
+                    Mark as sent
+                  </PendingButton>
+                </div>
+              </form>
+            )}
+            {open && choices.length === 0 && (
+              <p className="mt-3 border-t border-line pt-3 text-sm text-muted">
+                There are no packages in the library yet.{" "}
+                <Link href="/packages/new" className="text-navy underline">
+                  Add one
+                </Link>
+              </p>
             )}
           </section>
 

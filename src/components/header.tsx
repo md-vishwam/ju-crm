@@ -2,11 +2,13 @@ import Link from "next/link";
 import { logout } from "@/app/(app)/actions";
 import { currentUser } from "@/lib/auth";
 
-// Packages, suppliers and quotes are added here as they are built.
+// Quotes are added here once they are built.
 const WORK = [
   { href: "/", label: "Follow-ups" },
   { href: "/inquiries", label: "Inquiries" },
   { href: "/customers", label: "Customers" },
+  { href: "/packages", label: "Packages" },
+  { href: "/suppliers", label: "Suppliers" },
 ];
 const NAV = {
   admin: [

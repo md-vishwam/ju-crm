@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } from "@/lib/customers";
-import { addNote, createInquiry, FollowUpInput, InquiryInput, inquiryCounts, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
+import { addNote, createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
 
 export interface InquiryFormState {
@@ -148,5 +148,14 @@ export async function addNoteAction(f: FormData) {
   return run(f, async (inquiryId) => {
     await addNote(user, inquiryId, str(f, "text"));
     return "Note added.";
+  });
+}
+
+export async function packagesSentAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    const ids = z.array(z.string().regex(/^[0-9a-f]{24}$/)).max(20).parse(f.getAll("packageIds"));
+    const names = await recordPackagesSent(user, inquiryId, ids);
+    return names.length === 1 ? `Noted: ${names[0]} was sent.` : `Noted: ${names.length} packages were sent.`;
   });
 }

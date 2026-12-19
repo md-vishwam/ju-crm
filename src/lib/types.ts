@@ -1,6 +1,6 @@
 /**
- * What is stored in the database: the people who sign in, the plumbing, customers and inquiries.
- * Packages, itineraries, quotes and suppliers are added as each screen is built.
+ * What is stored in the database: the people who sign in, the plumbing, customers, inquiries,
+ * packages and suppliers. Itineraries and quotes are added as each screen is built.
  */
 
 /** Both kinds of people are Journeys Unlimited staff. Admins also manage people, settings and backups. */
@@ -134,6 +134,8 @@ export interface InquiryDoc {
   /** The day to follow up, YYYY-MM-DD in Sydney. */
   followUpOn?: string;
   followUpNote?: string;
+  /** Packages sent to the customer, oldest first. The name is kept as it was when sent. */
+  packagesSent?: { packageId: string; name: string; at: Date; by: string }[];
   createdAt: Date;
   createdBy: string;
   updatedAt: Date;
@@ -148,6 +150,68 @@ export interface ActivityDoc {
   at: Date;
   by: string;
   byName: string;
-  kind: "created" | "stage" | "follow_up" | "note" | "edited";
+  kind: "created" | "stage" | "follow_up" | "note" | "edited" | "packages";
   text: string;
+}
+
+// ---------------------------------------------------------------- packages and suppliers
+
+/** A file kept in private storage. */
+export interface StoredFile {
+  /** Where it is in storage. Never shown; downloads go through a signed-in page. */
+  key: string;
+  /** A tidy name for the download. */
+  name: string;
+  type: string;
+  size: number;
+  uploadedAt: Date;
+  uploadedBy: string;
+}
+
+export interface PackageDay {
+  title?: string;
+  text: string;
+}
+
+/** A ready-made itinerary in the library. No prices. */
+export interface PackageDoc {
+  _id: string;
+  name: string;
+  destinations: string;
+  nights?: number;
+  /** A few lines a customer could read first. */
+  summary?: string;
+  /** Typed day by day. Empty when the package is only a file. */
+  days: PackageDay[];
+  file?: StoredFile;
+  /** For staff only. */
+  notes?: string;
+  /** False: no longer offered, so hidden from the lists you pick from. */
+  active: boolean;
+  createdAt: Date;
+  createdBy: string;
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+/** A partner agent or company that provides itineraries and prices. */
+export interface SupplierDoc {
+  _id: string;
+  name: string;
+  country?: string;
+  /** The places they handle, in a few words. */
+  covers?: string;
+  contactName?: string;
+  phone?: string;
+  phoneKey?: string;
+  email?: string;
+  /** The currency they quote in, as a three-letter code: INR, LKR, IDR, USD. */
+  currency?: string;
+  notes?: string;
+  /** False: no longer used, so hidden from the lists you pick from. */
+  active: boolean;
+  createdAt: Date;
+  createdBy: string;
+  updatedAt: Date;
+  updatedBy?: string;
 }

@@ -7,9 +7,10 @@ import { del, get, put } from "@vercel/blob";
  * Private files (supplier itineraries and quotes, package files). On Vercel they live in the project's private Blob store, the
  * same one the nightly backups use; nothing in it has a public link. When developing without a
  * store they are kept on disk under .data/files, so the screens can be tried end to end.
+ * A production build run on a computer (npm run build, next start) does the same when FILES_ON_DISK=1.
  */
 const blob = () => !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
-const onDisk = () => !blob() && process.env.NODE_ENV !== "production";
+const onDisk = () => !blob() && (process.env.NODE_ENV !== "production" || process.env.FILES_ON_DISK === "1");
 export const filesEnabled = () => blob() || onDisk();
 
 const diskPath = (p: string) => {
