@@ -23,13 +23,13 @@ export async function Header() {
   const user = await currentUser();
   return (
     <header className="bg-navy text-sand">
-      {/* On a phone the links drop to a second row, so none are hidden behind the account buttons. */}
+      {/* On a phone the links drop below the name and wrap, so every one shows without sliding. */}
       <div className="mx-auto flex min-h-14 w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 md:gap-x-6 md:px-6">
         <Link href="/" className="font-display text-xl whitespace-nowrap text-gold">
           JU CRM
         </Link>
         {user && (
-          <nav className="order-last flex w-full items-center gap-4 overflow-x-auto pb-1 text-sm whitespace-nowrap md:order-none md:w-auto md:flex-1 md:pb-0">
+          <nav className="order-last flex w-full flex-wrap items-center gap-x-4 gap-y-1 pb-1 text-sm whitespace-nowrap md:order-none md:w-auto md:flex-1 md:flex-nowrap md:overflow-x-auto md:pb-0">
             {NAV[user.role].map((n) => (
               <Link key={n.href} href={n.href} className="hover:text-gold">
                 {n.label}
