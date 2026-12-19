@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p e f g, then z
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r e f g, then z
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -211,6 +211,26 @@ async function crm() {
   const inquiry = () => col("inquiries").findOne({ _id: inq1._id });
   const customer = () => col("customers").findOne({ _id: asha._id });
   return { admin, today, plus, mine, theirs, trip, add, section, asha, inq1, inquiry, customer, page1: `/inquiries/${inq1?._id}`, cPage: `/customers/${asha?._id}` };
+}
+
+/** What the rounds phases share: the test supplier and inquiry made by phase p, and ways to look at them. */
+async function rounds() {
+  const base = await crm();
+  const supplier = await col("suppliers").findOne({ name: "Test Rounds Supplier (test)" });
+  const customer = await col("customers").findOne({ phoneKey: "61491570110" });
+  const first = customer ? await col("inquiries").findOne({ customerId: customer._id }) : null;
+  if (!supplier || !first) throw new Error("The rounds test supplier or inquiry is missing: run phase p first.");
+  return {
+    ...base,
+    supplier,
+    first,
+    iPage: `/inquiries/${first._id}`,
+    inq: () => col("inquiries").findOne({ _id: first._id }),
+    requests: () => col("supplier_requests").find({ inquiryId: first._id }).sort({ createdAt: 1 }).toArray(),
+    versions: () => col("versions").find({ inquiryId: first._id }).sort({ no: 1 }).toArray(),
+    history: async () => (await col("activity").find({ inquiryId: first._id }).sort({ at: 1 }).toArray()).map((a) => a.text),
+    pdf: (name) => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" }),
+  };
 }
 
 const PHASES = {
@@ -663,21 +683,12 @@ const PHASES = {
     check("a closed inquiry keeps its list of packages sent but offers none to tick", closed.text.includes("Test Kerala Backwaters (test)") && !closed.html.includes('name="packageIds"'));
   },
 
-  // ------------------------------------------------------------ rounds: suppliers asked, versions for the customer
+  // ------------------------------------------------------------ rounds: suppliers asked, versions for the customer (p, q, r in turn)
   async p() {
-    const { admin, add, plus, today, section } = await crm();
-    const pdf = (name) => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" });
+    const { admin, add } = await crm();
     await admin.submit("/suppliers", 'name="currency"', { name: "Test Rounds Supplier (test)", country: "India", covers: "Karnataka, Kerala", currency: "INR" });
-    const supplier = await col("suppliers").findOne({ name: "Test Rounds Supplier (test)" });
     await add({ name: "Test Rounds Example", phone: "0491 570 110", destinations: "Karnataka and Kerala (test)" });
-    const customer = await col("customers").findOne({ phoneKey: "61491570110" });
-    const first = await col("inquiries").findOne({ customerId: customer?._id });
-    const iPage = `/inquiries/${first?._id}`;
-    const inq = () => col("inquiries").findOne({ _id: first._id });
-    const requests = () => col("supplier_requests").find({ inquiryId: first._id }).sort({ createdAt: 1 }).toArray();
-    const versions = () => col("versions").find({ inquiryId: first._id }).sort({ no: 1 }).toArray();
-    const history = async () => (await col("activity").find({ inquiryId: first._id }).sort({ at: 1 }).toArray()).map((a) => a.text);
-
+    const { plus, today, section, supplier, iPage, inq, requests, pdf } = await rounds();
     const start = await admin.get(iPage);
     check("a new inquiry shows the two lists empty, and offers suppliers that are still used", !!supplier && start.text.includes("Nothing asked yet.") && start.text.includes("None made yet.") && start.html.includes(`value="${supplier?._id}"`) && start.text.includes("your move"), start.text.slice(0, 200));
 
@@ -719,8 +730,13 @@ const PHASES = {
       await wrong.arrayBuffer();
       check("the supplier's file comes back exactly to someone signed in, and not to anyone else or under another inquiry", mineGet.status === 200 && body.equals(await store.read(r1b.file.key)) && mineGet.headers.get("content-type") === "application/pdf" && anon.status >= 300 && anon.status < 400 && !anonBody.includes("%PDF") && wrong.status === 404, `${mineGet.status} ${anon.status} ${wrong.status}`);
     }
+  },
 
-    // ---- versions for the customer
+  async q() {
+    const { admin, today, iPage, inq, requests, versions, history, pdf } = await rounds();
+    const [r1b] = await requests();
+    let i;
+    const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
     const bare = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala" });
     check("a version with no file and no note is refused", bare.text.includes("Add the file you will send, or a note on what this version is.") && (await versions()).length === 0, bare.text.slice(0, 200));
     const draft = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 22 nights", note: "Two hotel options.", fromRequestId: r1b._id, ...(filesOn ? { file: pdf("Kerala+Karnataka itinerary.pdf") } : {}) });
@@ -759,8 +775,11 @@ const PHASES = {
     const yes = await admin.submit(iPage, 'name="answer"', { answer: "accepted", text: "Go ahead and price it.", on: today });
     i = await inq();
     check("the customer accepting an itinerary moves the inquiry to Itinerary agreed, our move", yes.text.includes("the customer accepted Itinerary v3.") && (await versions())[2].status === "accepted" && i.stage === "itinerary_agreed" && i.openVersions === 0 && yes.text.includes("your move"), yes.text.slice(0, 200));
+  },
 
-    // ---- the price round, through to approved
+  async r() {
+    const { admin, today, supplier, iPage, inq, requests, versions, history } = await rounds();
+    let i;
     const price = await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, sentOn: today });
     const r2 = (await requests())[1];
     check("after the itinerary is agreed, a new request is for a price and moves the inquiry to Quote requested", r2?.purpose === "price" && (await inq()).stage === "quote_requested" && price.text.includes("asked for a price"), JSON.stringify(r2));
@@ -917,7 +936,7 @@ const PHASES = {
 
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES) : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;
