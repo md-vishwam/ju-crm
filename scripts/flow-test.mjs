@@ -94,6 +94,29 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? `  [${String(detail).slice(0, 240)}]` : ""}`);
 };
 
+/**
+ * A long page arrives in pieces: a placeholder where a piece belongs, the piece itself further down,
+ * and a one-line script that moves it into place. A browser runs that script; this does the same
+ * move, so a form reads whole (its last fields and buttons can be among the late pieces).
+ */
+function stitch(html) {
+  for (let pass = 0; pass < 6; pass++) {
+    let moved = false;
+    html = html.replace(/<template id="(P:\w+)"><\/template>/g, (placeholder, pid) => {
+      const call = new RegExp(`\\$RS\\("(S:\\w+)","${pid}"\\)`).exec(html);
+      if (!call) return placeholder;
+      const open = `<div hidden id="${call[1]}">`;
+      const from = html.indexOf(open);
+      const to = html.lastIndexOf("</div>", call.index);
+      if (from < 0 || to < from) return placeholder;
+      moved = true;
+      return html.slice(from + open.length, to);
+    });
+    if (!moved) break;
+  }
+  return html;
+}
+
 const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([A-Za-z_:$][\w:$.-]*)(?:="([^"]*)")?/g)].map((m) => [m[1].toLowerCase(), unesc(m[2] ?? "")]));
 // React puts <!-- --> between pieces of text that sit side by side; those are not gaps.
@@ -130,7 +153,7 @@ class Browser {
       await res.arrayBuffer();
       return this.follow(await fetch(loc, { headers: { cookie: this.header() }, redirect: "manual" }), [...hops, loc.pathname + loc.search]);
     }
-    const html = await res.text();
+    const html = stitch(await res.text());
     // A page that has started streaming can't send an HTTP redirect any more: it sends this tag instead.
     const meta = /<meta id="__next-page-redirect" http-equiv="refresh" content="\d+;url=([^"]+)"/.exec(html);
     if (meta && hops.length < 6) {
