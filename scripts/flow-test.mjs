@@ -947,6 +947,11 @@ const PHASES = {
 
     const blank = await visitor.submit(link, 'value="changes"', { text: "   " }, "Ask for changes");
     check("asking for changes with nothing typed is refused", blank.text.includes("Please tell us what you would like changed.") && (await versions())[0].status === "sent", blank.text.slice(0, 200));
+    // Too many tries: fill this link's counter, as 20 tries in 15 minutes would, then try once more.
+    await col("rate_limits").updateOne({ _id: `link-answer:${v1._id}` }, { $set: { count: 20, resetAt: new Date(Date.now() + 15 * 60_000) } }, { upsert: true });
+    const limited = await visitor.submit(link, 'value="changes"', { text: "One more try." }, "Ask for changes");
+    check("after 20 tries in 15 minutes the link takes no more answers for a while", limited.text.includes("Too many tries. Please wait a few minutes and try again.") && (await versions())[0].status === "sent", limited.text.slice(0, 200));
+    await col("rate_limits").deleteOne({ _id: `link-answer:${v1._id}` });
     const asked = await visitor.submit(link, 'value="changes"', { text: "Two more nights in Udaipur please." }, "Ask for changes");
     const v1b = (await versions())[0];
     const i = await inq();
