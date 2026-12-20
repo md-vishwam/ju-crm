@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t e f g, then z
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v e f g, then z
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -264,6 +264,8 @@ async function rounds() {
 const PHASES = {
   // ------------------------------------------------------------ plumbing, invitation, first sign-in
   async a() {
+    // Remembered once per run, so the clean-up can put the usual markup back as it was.
+    if (!("markupBefore" in state)) state.markupBefore = (await col("settings").findOne({ _id: "settings" }))?.markupPct ?? null;
     const health = await (await fetch(BASE + "/api/health")).json();
     check("health: database reachable, session secret set", health.database === "reachable" && health.sessionSecretSet && health.databaseNameLooksRight, JSON.stringify(health));
     check(`health says where files go, and it matches this run (${store.name})`, R2 ? health.fileStorage === "r2" : ["this computer", "off"].includes(health.fileStorage), JSON.stringify(health));
@@ -711,7 +713,7 @@ const PHASES = {
     check("a closed inquiry keeps its list of packages sent but offers none to tick", closed.text.includes("Test Kerala Backwaters (test)") && !closed.html.includes('name="packageIds"'));
   },
 
-  // ------------------------------------------------------------ rounds: suppliers asked, versions for the customer (p, q, r, s, t in turn)
+  // ------------------------------------------------------------ rounds: suppliers asked, versions for the customer (p to v in turn)
   async p() {
     const { admin, add } = await crm();
     await admin.submit("/suppliers", 'name="currency"', { name: "Test Rounds Supplier (test)", country: "India", covers: "Karnataka, Kerala", currency: "INR" });
@@ -814,19 +816,66 @@ const PHASES = {
   },
 
   async t() {
-    const { admin, today, supplier, iPage, inq, requests, versions, history } = await rounds();
-    let i;
+    const { admin, today, supplier, iPage, inq, requests, versions } = await rounds();
     const price = await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, sentOn: today });
     const r2 = (await requests())[1];
     check("after the itinerary is agreed, a new request is for a price and moves the inquiry to Quote requested", r2?.purpose === "price" && (await inq()).stage === "quote_requested" && price.text.includes("asked for a price"), JSON.stringify(r2));
     await admin.submit(iPage, 'name="backOn"', { backOn: today, note: "INR 767,856 for 4 people including GST." });
-    const quote = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 21 nights", note: "AUD 3,685 per person." }, "Save and mark as sent today");
+
+    // The usual markup lives in Settings; a new quote starts with it.
+    const before = await col("settings").findOne({ _id: "settings" });
+    const typo = await admin.submit("/admin/settings", 'name="alertEmails"', { alertEmails: (before.alertEmails ?? []).join(", "), markupPct: "twelve" });
+    check("a usual markup that is not a number is refused", typo.text.includes("The usual markup is a percentage") && (await col("settings").findOne({ _id: "settings" })).markupPct === before.markupPct, typo.text.slice(0, 200));
+    const saved = await admin.submit("/admin/settings", 'name="alertEmails"', { alertEmails: (before.alertEmails ?? []).join(", "), markupPct: "12" });
+    check("the usual markup is saved in Settings", saved.text.includes("the usual markup") && (await col("settings").findOne({ _id: "settings" })).markupPct === 12, saved.text.slice(0, 200));
+
+    const quote = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 21 nights", note: "Two hotel grades." }, "Save and mark as sent today");
     const q = (await versions()).at(-1);
-    check("the next version is a quote, and sending it moves the inquiry to Quote sent", q.kind === "quote" && q.status === "sent" && (await inq()).stage === "quote_sent" && quote.text.includes(`Quote v${q.no} is saved and marked as sent today.`), `${JSON.stringify(q)} ${quote.text.slice(0, 200)}`);
-    const approved = await admin.submit(iPage, 'name="answer"', { answer: "accepted", on: today });
-    i = await inq();
+    check(
+      "a quote is saved unsent and goes straight on to its prices page, which starts with the usual markup and the supplier's currency",
+      q.kind === "quote" && q.status === "draft" && (await inq()).stage === "quote_requested" && quote.path.startsWith(`${iPage}/versions/${q._id}/prices`) && quote.text.includes(`Quote v${q.no} is saved. Now set its prices.`) && /name="markupPct"[^>]*value="12"/.test(quote.html) && /name="optCostCurrency"[^>]*value="INR"/.test(quote.html),
+      `${quote.path} ${JSON.stringify(q)} ${quote.text.slice(0, 200)}`,
+    );
+    const page = await admin.get(iPage);
+    check("until it has prices the quote offers 'Set the prices' and can't be marked as sent", page.html.includes(`href="${iPage}/versions/${q._id}/prices"`) && page.text.includes("Set the prices") && page.text.includes("A quote needs its prices before it can be marked as sent.") && !page.html.includes("The day you sent it"), page.text.slice(0, 200));
+  },
+
+  async u() {
+    const { admin, today, iPage, inq, versions } = await rounds();
+    const q = (await versions()).at(-1);
+    const pricesPage = `${iPage}/versions/${q._id}/prices`;
+    const two = { currency: "AUD", markupPct: "12", optName: ["Option 1", "Option 2"], optPeople: ["4", "4"], optPerPerson: ["3,043", "3,685"], optCost: ["634,000", "767,856"], optCostCurrency: ["INR", "INR"] };
+    const noRate = await admin.submit(pricesPage, 'name="optName"', { ...two, optRate: ["58.2", ""] });
+    check("prices with a supplier amount but no exchange rate are refused (nothing saved)", !(await versions()).at(-1).options, noRate.text.slice(0, 200));
+    const priced = await admin.submit(pricesPage, 'name="optName"', { ...two, optRate: ["58.2", "58.2"] });
+    const v = (await versions()).at(-1);
+    check(
+      "prices are saved on the quote: its currency, its markup and both options, and it is still not sent",
+      v.status === "draft" && v.currency === "AUD" && v.markupPct === 12 && v.options?.length === 2 && v.options[1].name === "Option 2" && v.options[1].perPerson === 3685 && v.options[1].people === 4 && v.options[1].cost === 767856 && v.options[1].costCurrency === "INR" && v.options[1].rate === 58.2 && priced.path === iPage && priced.text.includes(`The prices on Quote v${v.no} are saved.`),
+      `${priced.path} ${JSON.stringify(v.options)} ${priced.text.slice(0, 160)}`,
+    );
+    check(
+      "the inquiry shows what the customer is offered, and for staff the supplier's amount and the margin",
+      priced.text.includes("Option 2: AUD 3,685 per person, AUD 14,740 for 4 people") && priced.text.includes("Supplier INR 767,856 at 1 AUD = 58.2 INR is AUD 13,193. Margin AUD 1,547 (11.7%).") && priced.text.includes("Priced with a 12% markup.") && priced.text.includes("Change the prices"),
+      priced.text.slice(priced.text.indexOf("Option 1:"), priced.text.indexOf("Option 1:") + 400),
+    );
+    const sent = await admin.submit(iPage, "The day you sent it", { sentOn: today });
+    check("with prices set the quote can be marked as sent, and the inquiry moves to Quote sent", (await versions()).at(-1).status === "sent" && (await inq()).stage === "quote_sent" && sent.text.includes(`Quote v${v.no} is marked as sent.`), sent.text.slice(0, 200));
+    const fixed = await admin.get(pricesPage);
+    check("a sent quote's prices can't be opened for changing", fixed.path.startsWith(iPage) && !fixed.path.includes("/prices") && fixed.text.includes("This quote's prices are fixed. Add a new version to change them."), `${fixed.path} ${fixed.text.slice(0, 200)}`);
+  },
+
+  async v() {
+    const { admin, today, iPage, inq, versions, history } = await rounds();
+    const q = (await versions()).at(-1);
+    const which = await admin.submit(iPage, 'name="answer"', { answer: "accepted", on: today });
+    check("accepting a quote with two options needs to say which one", which.text.includes("Say which option they chose.") && (await versions()).at(-1).status === "sent", which.text.slice(0, 200));
+    const approved = await admin.submit(iPage, 'name="answer"', { answer: "accepted", on: today, optionId: q.options[1].id });
+    const i = await inq();
+    const done = (await versions()).at(-1);
     const lines = await history();
-    check("the customer accepting the quote makes the inquiry Approved", approved.text.includes(`the customer accepted Quote v${q.no}.`) && i.stage === "approved" && i.openVersions === 0, approved.text.slice(0, 200));
+    check("the customer accepting an option makes the inquiry Approved and marks the option as chosen", approved.text.includes(`the customer accepted Quote v${q.no}.`) && i.stage === "approved" && i.openVersions === 0 && done.status === "accepted" && done.acceptedOptionId === q.options[1].id && approved.text.includes("Chosen"), approved.text.slice(0, 200));
+    check("the history names the option and its price", lines.some((l) => l === `The customer accepted Quote v${q.no}, Option 2 (AUD 3,685 per person, AUD 14,740 for 4 people).`) && lines.some((l) => l.startsWith(`Prices set on Quote v${q.no}: Option 1 AUD 3,043 per person; Option 2 AUD 3,685 per person.`)), lines.slice(-6).join(" | "));
     check(
       "the history tells the whole story in order, with each stage change after the step that caused it",
       ["Asked Test Rounds Supplier (test) for an itinerary.", "Stage: New → With supplier.", "Test Rounds Supplier (test) answered", "Itinerary v1 added", "Itinerary v1 sent to the customer.", "Stage: With supplier → With customer.", "The customer asked for changes to Itinerary v1: Swap the Munnar hotel.", "The customer accepted Itinerary v3.", "Stage: With customer → Itinerary agreed.", "Asked Test Rounds Supplier (test) for a price.", "Stage: Itinerary agreed → Quote requested.", "Stage: Quote requested → Quote sent.", "Stage: Quote sent → Approved."]
@@ -936,7 +985,9 @@ const PHASES = {
     await client.db(RESTORE_DB).dropDatabase();
     if (existsSync(BACKUP_FILE)) rmSync(BACKUP_FILE);
     // Settings go back to how the seed leaves them.
-    await col("settings").updateOne({ _id: "settings" }, { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } });
+    // The usual markup goes back to what it was before the run (the run sets its own).
+    const markup = state.markupBefore;
+    await col("settings").updateOne({ _id: "settings" }, markup === undefined ? { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } } : markup === null ? { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "", markupPct: "" } } : { $set: { alertEmails: [ALERT_TO], markupPct: markup }, $unset: { updatedBy: "" } });
     console.log("removed:", JSON.stringify(removed));
     const left = {};
     for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters", "packages", "suppliers", "supplier_requests", "versions"]) left[n] = await col(n).countDocuments();
@@ -972,7 +1023,7 @@ const PHASES = {
 
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES) : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p q r s t e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r s t u v e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;

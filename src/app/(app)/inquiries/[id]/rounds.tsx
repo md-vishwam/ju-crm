@@ -3,6 +3,7 @@ import { addVersionAction, askSupplierAction, cancelRequestAction, customerAnswe
 import { PendingButton } from "@/components/pending-button";
 import { FILE_ACCEPT, FILE_KIND, fileSizeText, opensInBrowser } from "@/lib/file-types";
 import { formatDay } from "@/lib/inquiry-rules";
+import { costLine, optionLine } from "@/lib/quote-rules";
 import { PURPOSE, REQUEST_STATUS, requestLine, usualKind, usualPurpose, VERSION_KIND_HINT, VERSION_STATUS, versionLine, versionName } from "@/lib/round-rules";
 import type { InquiryStage, StoredFile, SupplierDoc, SupplierRequestDoc, VersionDoc } from "@/lib/types";
 
@@ -191,6 +192,18 @@ export function CustomerVersions({
               <p className="text-xs text-muted">{[versionLine(v, today), madeFrom(v.fromRequestId)].filter(Boolean).join(" · ")}</p>
               {v.note && <p className="whitespace-pre-line text-sm">Note: {v.note}</p>}
               {v.file && <FileLinks href={`/inquiries/${inquiryId}/versions/${v._id}/file`} file={v.file} />}
+              {v.kind === "quote" && (v.options?.length ?? 0) > 0 && (
+                <ul className="flex flex-col gap-1.5 rounded-xl bg-navy/5 p-3 text-sm">
+                  {v.options!.map((o) => (
+                    <li key={o.id}>
+                      <span className="font-medium">{o.name}:</span> {optionLine(o, v.currency ?? "AUD")}
+                      {v.acceptedOptionId === o.id && <span className="pill ml-2 bg-emerald-100 text-emerald-900">Chosen</span>}
+                      {costLine(o, v.currency ?? "AUD") && <span className="block text-xs text-muted">{costLine(o, v.currency ?? "AUD")}</span>}
+                    </li>
+                  ))}
+                  {v.markupPct !== undefined && <li className="text-xs text-muted">Priced with a {v.markupPct}% markup.</li>}
+                </ul>
+              )}
               {v.answer && (
                 <p className="whitespace-pre-line text-sm">
                   {v.status === "accepted" ? "They said: " : "They want: "}
@@ -199,6 +212,14 @@ export function CustomerVersions({
               )}
               {open && v.status === "draft" && (
                 <div className="mt-1 flex flex-wrap items-end gap-x-4 gap-y-2">
+                  {v.kind === "quote" && (
+                    <Link href={`/inquiries/${inquiryId}/versions/${v._id}/prices`} className={v.options?.length ? "py-2 text-sm text-navy underline" : "btn"}>
+                      {v.options?.length ? "Change the prices" : "Set the prices"}
+                    </Link>
+                  )}
+                  {v.kind === "quote" && !v.options?.length ? (
+                    <span className="py-2 text-xs text-muted">A quote needs its prices before it can be marked as sent.</span>
+                  ) : (
                   <form action={versionSentAction} className="flex flex-wrap items-end gap-2">
                     <input type="hidden" name="id" value={inquiryId} />
                     <input type="hidden" name="versionId" value={v._id} />
@@ -210,6 +231,7 @@ export function CustomerVersions({
                       Mark as sent
                     </PendingButton>
                   </form>
+                  )}
                   <form action={discardVersionAction}>
                     <input type="hidden" name="id" value={inquiryId} />
                     <input type="hidden" name="versionId" value={v._id} />
@@ -234,6 +256,19 @@ export function CustomerVersions({
                         <input type="radio" name="answer" value="changes" required /> They asked for changes
                       </label>
                     </fieldset>
+                    {(v.options?.length ?? 0) > 1 && (
+                      <fieldset className="flex flex-col gap-1.5 text-sm">
+                        <legend className="font-medium">If they accepted, which option?</legend>
+                        {v.options!.map((o) => (
+                          <label key={o.id} className="mt-1 flex items-start gap-2">
+                            <input type="radio" name="optionId" value={o.id} className="mt-1" />
+                            <span>
+                              {o.name}: {optionLine(o, v.currency ?? "AUD")}
+                            </span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    )}
                     <label className="flex flex-col gap-1 text-sm font-medium">
                       What they said or want changed
                       <textarea className="field" name="text" rows={2} maxLength={2000} placeholder="Swap the Munnar hotel, one night less in Kochi." />
@@ -297,6 +332,7 @@ export function CustomerVersions({
                 Save and mark as sent today
               </PendingButton>
             </div>
+            <p className="text-xs text-muted">A quote goes on to its prices first, whichever button you press.</p>
           </form>
         </details>
       )}

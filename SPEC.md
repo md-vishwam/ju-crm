@@ -56,7 +56,7 @@ Shorter paths:
 
 ### Stage 1: inquiry to approved quote (building now)
 
-Built so far: 1 (except the website form), 2, 3 and 6, plus the supplier list. Next: 4 (prices on a quote), then 5 (the customer link), then the website form.
+Built so far: 1 (except the website form), 2, 3, 4 and 6, plus the supplier list. Next: 5 (the customer link), then the website form.
 
 1. **Customers and inquiries.** Travellers with ages. Source (WhatsApp, website, phone, referral), trip type (family visit, wedding, pilgrimage, holiday), destinations (any), tentative dates, departure city, flights needed, budget, next follow-up date, activity log. A warning when the same phone or email inquires again. Inquiries come in by a quick add (for WhatsApp messages) and a form for the website.
 2. **Packages.** Pathik's library by destination, no prices. Upload an existing file or type day by day.
@@ -100,7 +100,16 @@ How rounds work (built 19 Dec 2026):
 - **The stage moves by itself:** asking for an itinerary → With supplier; asking for a price → Quote requested; an itinerary sent → With customer; a quote sent → Quote sent; an itinerary accepted → Itinerary agreed; a quote accepted → Approved. Any stage can still be chosen by hand.
 - **Whose move it is follows what is recorded, not only the stage.** When every supplier asked has answered, or the customer has answered every version sent, the inquiry is "your move" on the page and on Follow-ups, and the waiting clock starts again from that moment.
 - **Files** are the supplier's own and the Journeys Unlimited one, kept privately (see How it runs) and opened only by someone signed in. Until item 5 is built Pathik sends the file to the customer himself.
-- Prices are not held yet: a quote is a file plus a note until item 4.
+
+How prices work (built 20 Dec 2026):
+
+- **A quote is a version with prices.** Saving a quote goes straight on to its prices page. It can't be marked as sent until it has at least one priced option.
+- **For the whole quote:** the currency the customer pays in (AUD unless they pay from another country) and the markup. The markup starts from the usual markup in Settings and can be changed for that quote; it is kept on the quote, so changing Settings later never shifts an old quote.
+- **Each option** (up to 6) has the name the customer sees, the number of people and the price per person. Staff can also type what the supplier charges for everyone, its currency and, when that differs from the quote's, the exchange rate as people say it: "1 AUD = 58.2 INR".
+- **The CRM suggests a price per person:** the supplier's amount in the quote's currency, plus the markup, shared between the people, rounded up to a whole unit. Pathik can use it or type his own; the margin he ends up with shows beside it, and a price below cost is flagged.
+- **On the inquiry** each option reads "AUD 3,685 per person, AUD 14,740 for 4 people", with a staff line for the supplier's amount and the margin.
+- **Once sent, the prices are fixed.** A change of price is a new version.
+- **The customer's yes names an option.** With one option it is that one; with more, the answer must say which. The chosen option is marked and written in the history.
 
 What Pathik's sample files showed (19 Dec 2026; kept in `docs/` on Maulik's Mac, never in the repo):
 

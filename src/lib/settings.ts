@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { collections } from "./db";
+import { typedNumber } from "./quote-rules";
 import type { SettingsDoc } from "./types";
 
 /** The one settings record. Made by `npm run db:setup`; an empty one is assumed until then. */
@@ -10,13 +11,17 @@ export async function getSettings(): Promise<SettingsDoc> {
 
 export const SettingsInput = z.object({
   alertEmails: z.array(z.email("One of the alert addresses is not an email address")).max(5, "At most 5 alert addresses"),
+  /** NaN stands for something typed that is not a number, so it is refused with this message. */
+  markupPct: z.number("The usual markup is a percentage, like 12 or 12.5").min(0).max(500, "The usual markup is a percentage, like 12 or 12.5").optional(),
 });
 export type SettingsInput = z.infer<typeof SettingsInput>;
 
 /** Reads the settings form. */
 export function readSettingsForm(f: FormData): SettingsInput {
   const raw = f.get("alertEmails");
+  const markup = f.get("markupPct");
   return SettingsInput.parse({
+    markupPct: typedNumber(typeof markup === "string" ? markup.replace("%", "") : ""),
     alertEmails: (typeof raw === "string" ? raw : "")
       .split(/[,;\s]+/)
       .map((x) => x.trim().toLowerCase())
@@ -28,6 +33,7 @@ export function readSettingsForm(f: FormData): SettingsInput {
 export function describeChanges(before: SettingsDoc, after: SettingsInput): string[] {
   const out: string[] = [];
   if ((before.alertEmails ?? []).join(",") !== after.alertEmails.join(",")) out.push("who gets problem alerts");
+  if ((before.markupPct ?? null) !== (after.markupPct ?? null)) out.push("the usual markup");
   return out;
 }
 
@@ -35,6 +41,8 @@ export async function saveSettings(adminId: string, input: SettingsInput): Promi
   const { settings } = await collections();
   const before = (await settings.findOne({ _id: "settings" })) ?? { _id: "settings" as const };
   const changes = describeChanges(before, input);
-  await settings.updateOne({ _id: "settings" }, { $set: { alertEmails: input.alertEmails, updatedAt: new Date(), updatedBy: adminId } }, { upsert: true });
+  const set = { alertEmails: input.alertEmails, updatedAt: new Date(), updatedBy: adminId };
+  // An emptied markup is removed, not saved as nothing.
+  await settings.updateOne({ _id: "settings" }, input.markupPct === undefined ? { $set: set, $unset: { markupPct: "" } } : { $set: { ...set, markupPct: input.markupPct } }, { upsert: true });
   return changes;
 }

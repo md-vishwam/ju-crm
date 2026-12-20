@@ -47,6 +47,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
       </section>
 
+      <section className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+        <div>
+          <h2 className="font-display text-xl text-navy">Usual markup</h2>
+          <p className="mt-1 text-sm text-muted">
+            The percentage added on top of what the supplier charges. Every new quote starts with it and can change it. Changing it here does not touch quotes already priced.
+          </p>
+        </div>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Markup, as a percentage
+          <input className="field max-w-40" name="markupPct" inputMode="decimal" defaultValue={s.markupPct ?? ""} placeholder="12" autoComplete="off" />
+        </label>
+      </section>
+
       <div>
         <button className="btn">Save settings</button>
       </div>

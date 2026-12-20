@@ -4,6 +4,7 @@ import { CrmError, newId } from "./customers";
 import { collections } from "./db";
 import { deleteFile, readFile } from "./files";
 import { isOpen, STAGE } from "./inquiry-rules";
+import { money, optionLine, type PricesData } from "./quote-rules";
 import { dayProblem, stageOnAccepted, stageOnRequest, stageOnSent, versionName, waitingOn } from "./round-rules";
 import type { Session } from "./session";
 import type { ActivityDoc, InquiryDoc, InquiryStage, StoredFile, SupplierRequestDoc, VersionDoc } from "./types";
@@ -42,6 +43,8 @@ export const CustomerAnswerInput = z.object({
   answer: z.enum(["accepted", "changes"], "Say whether they accepted it or asked for changes."),
   text: words(2000, "what they said"),
   on: z.string(),
+  /** For a quote with more than one option: the one they chose. */
+  optionId: z.preprocess(blank, z.string().max(40).optional()),
 });
 export type CustomerAnswerInput = z.infer<typeof CustomerAnswerInput>;
 
@@ -222,6 +225,7 @@ export async function markVersionSent(user: Session, inquiryId: string, versionI
   if (version.status !== "draft") throw new CrmError(version.status === "discarded" ? "That version was discarded." : "That version is already marked as sent.");
   const problem = dayProblem("The day it was sent", sentOn, today);
   if (problem) throw new CrmError(problem);
+  if (version.kind === "quote" && !version.options?.length) throw new CrmError("Set the prices before marking a quote as sent.");
   const { versions } = await collections();
   const now = new Date();
   const done = await versions.updateOne({ _id: versionId, status: "draft" }, { $set: { status: "sent", sentOn, updatedAt: now, updatedBy: user.uid } });
@@ -232,6 +236,32 @@ export async function markVersionSent(user: Session, inquiryId: string, versionI
   const name = versionName(version);
   await log(user, inquiry, "version", `${name} sent to the customer.${overtaken.length ? ` It replaces ${overtaken.map(versionName).join(", ")}, which had no answer.` : ""}`, now);
   await settle(user, inquiry, now, stageOnSent(version.kind));
+  return name;
+}
+
+/**
+ * Sets the prices on a quote that has not been sent yet: its currency, its markup and its options.
+ * Once the quote is sent the prices are fixed; a change of price is a new version.
+ */
+export async function setQuotePrices(user: Session, inquiryId: string, versionId: string, data: PricesData): Promise<string> {
+  const inquiry = await inquiryFor(inquiryId, { mustBeOpen: true });
+  const version = await versionFor(inquiryId, versionId);
+  if (version.kind !== "quote") throw new CrmError("Only a quote has prices. This version is an itinerary.");
+  if (version.status !== "draft") throw new CrmError(version.status === "discarded" ? "That version was discarded." : "This quote has been sent, so its prices are fixed. Add a new version to change them.");
+  const { versions } = await collections();
+  const now = new Date();
+  // An option keeps its id when its name is unchanged, so nothing that points at it goes stale.
+  const before = version.options ?? [];
+  const options = data.options.map((o) => ({ id: before.find((b) => b.name === o.name)?.id ?? newId().slice(0, 8), ...o }));
+  const done = await versions.updateOne(
+    { _id: versionId, status: "draft" },
+    data.markupPct === undefined ? { $set: { currency: data.currency, options, updatedAt: now, updatedBy: user.uid }, $unset: { markupPct: "" } } : { $set: { currency: data.currency, markupPct: data.markupPct, options, updatedAt: now, updatedBy: user.uid } },
+    { ignoreUndefined: true },
+  );
+  if (done.modifiedCount === 0) throw new CrmError("This quote has been sent, so its prices are fixed. Add a new version to change them.");
+  const name = versionName(version);
+  await log(user, inquiry, "version", `Prices ${before.length ? "changed" : "set"} on ${name}: ${options.map((o) => `${o.name} ${money(o.perPerson, data.currency)} per person`).join("; ")}.`, now);
+  await settle(user, inquiry, now);
   return name;
 }
 
@@ -259,16 +289,21 @@ export async function recordCustomerAnswer(user: Session, inquiryId: string, ver
   const problem = dayProblem("The day they answered", input.on, today, { day: version.sentOn, label: "the day it was sent" });
   if (problem) throw new CrmError(problem);
   if (input.answer === "changes" && !input.text) throw new CrmError("Say what they want changed.");
+  const accepted = input.answer === "accepted";
+  // Saying yes to a quote means saying yes to one of its options. With only one, that is the one.
+  const options = version.options ?? [];
+  const chosen = !accepted || options.length === 0 ? undefined : options.length === 1 ? options[0] : options.find((o) => o.id === input.optionId);
+  if (accepted && options.length > 1 && !chosen) throw new CrmError("Say which option they chose.");
   const { versions } = await collections();
   const now = new Date();
   const done = await versions.updateOne(
     { _id: versionId, status: "sent" },
-    { $set: { status: input.answer, answeredOn: input.on, updatedAt: now, updatedBy: user.uid, ...(input.text ? { answer: input.text } : {}) } },
+    { $set: { status: input.answer, answeredOn: input.on, updatedAt: now, updatedBy: user.uid, ...(input.text ? { answer: input.text } : {}), ...(chosen ? { acceptedOptionId: chosen.id } : {}) } },
   );
   if (done.modifiedCount === 0) throw new CrmError("That version already has the customer's answer.");
   const name = versionName(version);
-  const accepted = input.answer === "accepted";
-  await log(user, inquiry, "version", accepted ? `The customer accepted ${name}.${input.text ? ` ${input.text}` : ""}` : `The customer asked for changes to ${name}: ${input.text}`, now);
+  const which = chosen ? `${options.length > 1 ? `, ${chosen.name}` : ""} (${optionLine(chosen, version.currency ?? "AUD")})` : "";
+  await log(user, inquiry, "version", accepted ? `The customer accepted ${name}${which}.${input.text ? ` ${input.text}` : ""}` : `The customer asked for changes to ${name}: ${input.text}`, now);
   await settle(user, inquiry, now, accepted ? stageOnAccepted(version.kind) : undefined);
   return { name, accepted };
 }
@@ -285,6 +320,18 @@ export async function loadRounds(inquiryId: string): Promise<{ requests: Supplie
 }
 
 const ID = /^[0-9a-f]{24}$/;
+
+/** One version with the bits of its inquiry the prices page needs, or null. */
+export async function loadVersion(inquiryId: string, versionId: string) {
+  if (!ID.test(inquiryId) || !ID.test(versionId)) return null;
+  const { inquiries, versions, supplierRequests, suppliers } = await collections();
+  const [inquiry, version] = await Promise.all([inquiries.findOne({ _id: inquiryId }, { projection: { inquiryNo: 1, destinations: 1, stage: 1, adults: 1, children: 1 } }), versions.findOne({ _id: versionId, inquiryId })]);
+  if (!inquiry || !version) return null;
+  // The supplier whose answer it was made from tells us the currency their amount is likely to be in.
+  const from = version.fromRequestId ? await supplierRequests.findOne({ _id: version.fromRequestId }, { projection: { supplierId: 1, supplierName: 1 } }) : null;
+  const supplier = from ? await suppliers.findOne({ _id: from.supplierId }, { projection: { currency: 1 } }) : null;
+  return { inquiry, version, supplierName: from?.supplierName, supplierCurrency: supplier?.currency };
+}
 
 /** A supplier's file or a version's file, for a signed-in person. */
 export async function roundFile(inquiryId: string, kind: "request" | "version", itemId: string): Promise<{ file: StoredFile; data: Buffer } | null> {

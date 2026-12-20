@@ -57,6 +57,8 @@ export interface SettingsDoc {
   _id: "settings";
   /** Who gets problem alerts (emails that did not go out, server errors, the nightly backup). Empty: every admin. */
   alertEmails?: string[];
+  /** The usual markup on a quote, as a percentage. Each new quote starts with it and can change it. */
+  markupPct?: number;
   updatedAt?: Date;
   updatedBy?: string;
 }
@@ -276,8 +278,33 @@ export interface VersionDoc {
   answeredOn?: string;
   /** What the customer said: what to change, or a word with their yes. */
   answer?: string;
+  /** A quote's prices. The currency is the one the customer pays in. Set before it is sent, fixed after. */
+  currency?: string;
+  /** The markup this quote was priced with. It starts from Settings and is kept here, so old quotes don't shift. */
+  markupPct?: number;
+  options?: QuoteOption[];
+  /** The option the customer said yes to. */
+  acceptedOptionId?: string;
   createdAt: Date;
   createdBy: string;
   updatedAt: Date;
   updatedBy?: string;
+}
+
+/**
+ * One priced option on a quote (a hotel grade, say). The customer sees the name, the price per
+ * person and the total. The supplier's amount and the exchange rate are for staff only.
+ */
+export interface QuoteOption {
+  id: string;
+  name: string;
+  /** How many people the price is for. */
+  people: number;
+  /** Price per person in the quote's currency. */
+  perPerson: number;
+  /** The supplier's amount for the whole party, in costCurrency. */
+  cost?: number;
+  costCurrency?: string;
+  /** How many of the supplier's currency for 1 of the quote's: "1 AUD = 58.2 INR" is 58.2. Absent when they are the same. */
+  rate?: number;
 }

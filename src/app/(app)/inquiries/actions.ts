@@ -7,7 +7,8 @@ import { requireUser } from "@/lib/auth";
 import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } from "@/lib/customers";
 import { addNote, createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
-import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, markVersionSent, recordCustomerAnswer, RequestInput, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
+import { readPrices, type RawOption } from "@/lib/quote-rules";
+import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
 import { versionName } from "@/lib/round-rules";
 import { uploaded } from "@/lib/uploads";
 
@@ -104,8 +105,11 @@ export async function saveInquiryAction(prev: InquiryFormState, f: FormData): Pr
 const id = (f: FormData) => z.string().regex(/^[0-9a-f]{24}$/).parse(str(f, "id"));
 
 /** Runs a change on one inquiry, then comes back to its page with a note or the problem. */
-/** Runs one change to an inquiry and goes back to its page with what happened. `at` is the part of the page to land on. */
-async function run(f: FormData, fn: (inquiryId: string) => Promise<string>, at = ""): Promise<never> {
+/**
+ * Runs one change to an inquiry and goes back to its page with what happened. `at` is the part of
+ * the page to land on. `elsewhere` can name another page to go to when the change worked.
+ */
+async function run(f: FormData, fn: (inquiryId: string) => Promise<string>, at = "", elsewhere?: () => string): Promise<never> {
   const inquiryId = id(f);
   const hash = at ? `#${at}` : "";
   let note: string;
@@ -117,7 +121,8 @@ async function run(f: FormData, fn: (inquiryId: string) => Promise<string>, at =
     throw e;
   }
   revalidatePath("/inquiries");
-  redirect(`/inquiries/${inquiryId}?note=${encodeURIComponent(note)}${hash}`);
+  const other = elsewhere?.();
+  redirect(other ? `${other}?note=${encodeURIComponent(note)}` : `/inquiries/${inquiryId}?note=${encodeURIComponent(note)}${hash}`);
 }
 
 export async function setStageAction(f: FormData) {
@@ -202,11 +207,17 @@ export async function cancelRequestAction(f: FormData) {
 
 export async function addVersionAction(f: FormData) {
   const user = await requireUser();
+  // A quote is not finished until it has prices, so saving one goes on to the prices page.
+  let pricesPage = "";
   return run(
     f,
     async (inquiryId) => {
       const input = VersionInput.parse({ kind: str(f, "kind"), title: str(f, "title"), note: str(f, "note"), fromRequestId: str(f, "fromRequestId") });
       const version = await addVersion(user, inquiryId, input, uploaded(f.get("file")));
+      if (version.kind === "quote") {
+        pricesPage = `/inquiries/${inquiryId}/versions/${version._id}/prices`;
+        return `${versionName(version)} is saved. Now set its prices.`;
+      }
       // "Save and mark as sent today" does both steps.
       if (str(f, "then") !== "sent") return `${versionName(version)} is saved, not sent yet.`;
       const today = sydneyDay(new Date());
@@ -214,6 +225,7 @@ export async function addVersionAction(f: FormData) {
       return `${versionName(version)} is saved and marked as sent today.`;
     },
     "versions",
+    () => pricesPage,
   );
 }
 
@@ -232,10 +244,47 @@ export async function customerAnswerAction(f: FormData) {
   return run(
     f,
     async (inquiryId) => {
-      const input = CustomerAnswerInput.parse({ answer: str(f, "answer"), text: str(f, "text"), on: str(f, "on") });
+      const input = CustomerAnswerInput.parse({ answer: str(f, "answer"), text: str(f, "text"), on: str(f, "on"), optionId: str(f, "optionId") });
       const { name, accepted } = await recordCustomerAnswer(user, inquiryId, itemId(f, "versionId"), input, sydneyDay(new Date()));
       return accepted ? `Noted: the customer accepted ${name}.` : `Noted: the customer asked for changes to ${name}. Your move.`;
     },
     "versions",
   );
+}
+
+// ---------------------------------------------------------------- prices on a quote
+
+export interface PricesFormState {
+  /** Goes up with every answer, so the form shows what was typed again. */
+  n: number;
+  error?: string;
+}
+
+const strings = (f: FormData, k: string) => f.getAll(k).filter((v): v is string => typeof v === "string");
+
+/** Saves the prices typed on a quote that has not been sent. "Save and mark as sent today" then sends it. */
+export async function savePricesAction(prev: PricesFormState, f: FormData): Promise<PricesFormState> {
+  const user = await requireUser();
+  const back = (error: string): PricesFormState => ({ n: prev.n + 1, error });
+  const ids = z.object({ id: z.string().regex(/^[0-9a-f]{24}$/), versionId: z.string().regex(/^[0-9a-f]{24}$/) }).safeParse({ id: str(f, "id"), versionId: str(f, "versionId") });
+  if (!ids.success) return back("This page is out of date. Go back to the inquiry and try again.");
+  const cols = { name: strings(f, "optName"), people: strings(f, "optPeople"), perPerson: strings(f, "optPerPerson"), cost: strings(f, "optCost"), costCurrency: strings(f, "optCostCurrency"), rate: strings(f, "optRate") };
+  const options: RawOption[] = cols.name.map((name, i) => ({ name, people: cols.people[i] ?? "", perPerson: cols.perPerson[i] ?? "", cost: cols.cost[i] ?? "", costCurrency: cols.costCurrency[i] ?? "", rate: cols.rate[i] ?? "" }));
+  const read = readPrices({ currency: str(f, "currency"), markupPct: str(f, "markupPct").replace("%", ""), options });
+  if (!read.ok) return back(read.error);
+  let note: string;
+  try {
+    const name = await setQuotePrices(user, ids.data.id, ids.data.versionId, read.data);
+    note = `The prices on ${name} are saved.`;
+    if (str(f, "then") === "sent") {
+      const today = sydneyDay(new Date());
+      await markVersionSent(user, ids.data.id, ids.data.versionId, today, today);
+      note = `${name} is priced and marked as sent today.`;
+    }
+  } catch (e) {
+    if (e instanceof CrmError) return back(e.message);
+    throw e;
+  }
+  revalidatePath("/inquiries");
+  redirect(`/inquiries/${ids.data.id}?note=${encodeURIComponent(note)}#versions`);
 }
