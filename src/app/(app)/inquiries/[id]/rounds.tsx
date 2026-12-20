@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { addVersionAction, askSupplierAction, cancelRequestAction, customerAnswerAction, discardVersionAction, supplierAnswerAction, versionSentAction } from "../actions";
+import { addVersionAction, askSupplierAction, cancelRequestAction, customerAnswerAction, discardVersionAction, emailVersionAction, supplierAnswerAction, versionSentAction } from "../actions";
+import { CopyField } from "@/components/copy-field";
 import { PendingButton } from "@/components/pending-button";
 import { FILE_ACCEPT, FILE_KIND, fileSizeText, opensInBrowser } from "@/lib/file-types";
 import { formatDay } from "@/lib/inquiry-rules";
@@ -164,10 +165,54 @@ export function SupplierRequests({ inquiryId, open, stage, today, filesEnabled, 
   );
 }
 
+/** The form that emails a version's private link to the customer. */
+function EmailLink({ inquiryId, versionId, to, button, emailOn }: { inquiryId: string; versionId: string; to?: string; button: string; emailOn: boolean }) {
+  if (!emailOn) return <p className="text-xs text-muted">Email is not set up on this site yet, so the CRM can&apos;t send it for you.</p>;
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm text-navy underline">Email it to the customer</summary>
+      <form action={emailVersionAction} className="mt-3 flex flex-col gap-3 rounded-xl bg-navy/5 p-3">
+        <input type="hidden" name="id" value={inquiryId} />
+        <input type="hidden" name="versionId" value={versionId} />
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Their email address
+          <input className="field" type="email" name="to" defaultValue={to ?? ""} required maxLength={200} autoComplete="off" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          A line from you (optional)
+          <textarea className="field" name="message" rows={2} maxLength={1500} placeholder="As we discussed on the phone, here are the two hotel options." />
+        </label>
+        <p className="text-xs text-muted">It goes from operations@journeysunlimited.au with a private link. They open the file there and can accept or ask for changes.</p>
+        <div>
+          <PendingButton pendingLabel="Sending…" className="btn">
+            {button}
+          </PendingButton>
+        </div>
+      </form>
+    </details>
+  );
+}
+
+export interface StaffLink {
+  url: string;
+  lastDay: string;
+  live: boolean;
+}
+
 /** Each itinerary or quote made for the customer, newest first, and what they said about it. */
 export function CustomerVersions({
-  inquiryId, open, stage, today, filesEnabled, versions, requests, title,
-}: Common & { versions: VersionDoc[]; requests: SupplierRequestDoc[]; /** Offered as the title of the first version. */ title: string }) {
+  inquiryId, open, stage, today, filesEnabled, versions, requests, title, links, customerEmail, emailOn,
+}: Common & {
+  versions: VersionDoc[];
+  requests: SupplierRequestDoc[];
+  /** Offered as the title of the first version. */
+  title: string;
+  /** The customer's private link for each version that is with them. */
+  links: Record<string, StaffLink | null | undefined>;
+  customerEmail?: string;
+  /** False where the site has no email key yet. */
+  emailOn: boolean;
+}) {
   const answered = requests.filter((r) => r.status === "answered");
   const madeFrom = (id: string | undefined) => {
     const r = id ? requests.find((x) => x._id === id) : undefined;
@@ -240,6 +285,20 @@ export function CustomerVersions({
                     </PendingButton>
                   </form>
                 </div>
+              )}
+              {open && v.status === "sent" && links[v._id]?.live && (
+                <div className="mt-1 flex flex-col gap-2 rounded-xl border border-line p-3">
+                  <p className="text-sm font-medium">The customer&apos;s private link</p>
+                  <CopyField value={links[v._id]!.url} label={`The customer's link for ${versionName(v)}`} />
+                  <p className="text-xs text-muted">
+                    Send it by WhatsApp or email. They open the file there and can accept{v.kind === "quote" && (v.options?.length ?? 0) > 1 ? " an option" : ""} or ask for changes. It works until {links[v._id]!.lastDay}, or until they answer.
+                    {v.sentTo ? ` Emailed to ${v.sentTo}.` : ""}
+                  </p>
+                  <EmailLink inquiryId={inquiryId} versionId={v._id} to={v.sentTo ?? customerEmail} button={v.sentTo ? "Email the link again" : "Email the link"} emailOn={emailOn} />
+                </div>
+              )}
+              {open && v.status === "draft" && (v.kind === "itinerary" || (v.options?.length ?? 0) > 0) && emailOn && (
+                <EmailLink inquiryId={inquiryId} versionId={v._id} to={customerEmail} button="Email it and mark as sent today" emailOn />
               )}
               {open && v.status === "sent" && (
                 <details className="mt-1">

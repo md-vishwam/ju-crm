@@ -71,3 +71,28 @@ export const signinCodeEmail = (name: string, code: string) => ({
     footer: FOOTER,
   }),
 });
+
+/** Sent to a customer with the private link to their itinerary or quote. */
+export const versionEmail = (o: { firstName: string; word: "quote" | "itinerary"; title: string; url: string; lastDay: string; message?: string }) => ({
+  subject: `Your ${o.word} from ${JU}: ${o.title}`,
+  ...layout({
+    brand: JU,
+    heading: `Your ${o.word} is ready`,
+    lines: [`Hi ${o.firstName || "there"},`, ...(o.message ? [o.message] : []), `Your ${o.word} for ${o.title} is ready to look at. On the page you can open it, then accept it or tell us what you would like changed.`],
+    button: { label: `Open your ${o.word}`, url: o.url },
+    after: [`The link is private to you and works until ${o.lastDay}. Reply to this email if you have any questions.`],
+    footer: JU,
+  }),
+});
+
+/** Sent to staff when a customer answers on their link. `what` reads on from the name: "accepted Quote v2". */
+export const customerAnswerEmail = (o: { staffName: string; customer: string; what: string; title: string; detail?: string; url: string }) => ({
+  subject: `${o.customer} ${o.what}`,
+  ...layout({
+    brand: JU,
+    heading: `${o.customer} ${o.what}`,
+    lines: [`Hi ${o.staffName || "there"},`, `${o.customer} answered on their link for ${o.title}.`, ...(o.detail ? [o.detail] : [])],
+    button: { label: "Open the inquiry", url: o.url },
+    footer: FOOTER,
+  }),
+});

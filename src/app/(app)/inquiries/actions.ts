@@ -8,7 +8,7 @@ import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } fro
 import { addNote, createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
 import { readPrices, type RawOption } from "@/lib/quote-rules";
-import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
+import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, emailVersion, EmailVersionInput, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
 import { versionName } from "@/lib/round-rules";
 import { uploaded } from "@/lib/uploads";
 
@@ -232,6 +232,20 @@ export async function addVersionAction(f: FormData) {
 export async function versionSentAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (inquiryId) => `${await markVersionSent(user, inquiryId, itemId(f, "versionId"), str(f, "sentOn"), sydneyDay(new Date()))} is marked as sent.`, "versions");
+}
+
+/** Emails the customer their private link. A version not yet sent is marked as sent once the email has gone. */
+export async function emailVersionAction(f: FormData) {
+  const user = await requireUser();
+  return run(
+    f,
+    async (inquiryId) => {
+      const input = EmailVersionInput.parse({ to: str(f, "to").trim().toLowerCase(), message: str(f, "message") });
+      const name = await emailVersion(user, inquiryId, itemId(f, "versionId"), input, sydneyDay(new Date()));
+      return `${name} was emailed to ${input.to}.`;
+    },
+    "versions",
+  );
 }
 
 export async function discardVersionAction(f: FormData) {

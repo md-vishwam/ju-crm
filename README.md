@@ -43,6 +43,14 @@ npm run test:flow -- all                    # another terminal (about 25 minutes
 npm run test:flow -- z                      # the clean-up alone, if a run was cut short
 ```
 
+Phase `y` (what happens when the email service refuses) is not part of `all`. It needs the app and
+the test both started with a made-up email key, so nothing real is ever sent:
+
+```bash
+RESEND_API_KEY=re_made_up EMAIL_FROM=test@example.invalid FILES_ON_DISK=1 npx next start -p 3100
+RESEND_API_KEY=re_made_up npm run test:flow -- y
+```
+
 ## What is built so far
 
 | Area | State |
@@ -58,12 +66,13 @@ npm run test:flow -- z                      # the clean-up alone, if a run was c
 | Customers (`/customers`) | Done: made with their first inquiry; search by name, phone or email; details; travellers with ages; their inquiries. |
 | Inquiries (`/inquiries`) | Done: one form for the inquiry and its customer, with a warning when the phone or email is already on file; list with search and stage filters; stages including Lost with a reason; next follow-up day; notes and a history of every change. The website form is not built yet. |
 | Follow-ups (`/`) | Done: overdue, due today, waiting on supplier, waiting on customer, our move with no follow-up day, coming up. |
-| Rounds (on each inquiry) | Done: supplier requests (asked, answered with their file, cancelled) and versions for the customer (the Journeys Unlimited file, sent, accepted or changes asked). Each step is in the history and moves the stage; whose move it is follows what is recorded (`src/lib/rounds.ts`, `src/lib/round-rules.ts`). The customer link is not built yet. |
+| Rounds (on each inquiry) | Done: supplier requests (asked, answered with their file, cancelled) and versions for the customer (the Journeys Unlimited file, sent, accepted or changes asked). Each step is in the history and moves the stage; whose move it is follows what is recorded (`src/lib/rounds.ts`, `src/lib/round-rules.ts`). |
 | Prices on a quote | Done: a quote's currency, markup (from Settings, changeable per quote) and options priced per person, with the supplier's amount, exchange rate and margin for staff (`src/lib/quote-rules.ts`, the prices page under an inquiry's version). Fixed once the quote is sent. |
 | Packages (`/packages`) | Done: the library of ready-made itineraries, with no prices. Typed day by day, one file (PDF, Word or picture, up to 4 MB), or both. Files are private: they are only served to someone signed in. "No longer offered" hides a package from pick lists. |
-| Packages sent | Done: on an inquiry, tick the packages that were sent. It goes in the history, and a New inquiry moves to Packages sent. Sending is still done by hand until the customer link is built. |
+| Packages sent | Done: on an inquiry, tick the packages that were sent. It goes in the history, and a New inquiry moves to Packages sent. Pathik sends the package file himself. |
 | Suppliers (`/suppliers`) | Done: name, country, places covered, contact, phone, email, the currency they quote in, notes. "No longer used" hides a supplier from pick lists. |
-| Itinerary rounds, quotes, the customer link and PDF, the website form | Not started. See `SPEC.md`. |
+| The customer link (`/c/…`) | Done: every sent version has a private link, with no login, that shows the Journeys Unlimited file and a quote's prices (never the supplier's figures). The customer accepts or asks for changes there; staff are emailed. "Email it" sends the link from the CRM once email is set up. The link is worked out from `SESSION_SECRET` and is not stored (`src/lib/customer-link.ts`, `src/lib/link-token.ts`, `src/lib/link-rules.ts`). Changing `SESSION_SECRET` ends every link already sent. |
+| The website form | Not started. See `SPEC.md`. |
 
 ## Restore a backup
 

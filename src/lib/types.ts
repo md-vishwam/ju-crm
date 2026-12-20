@@ -285,6 +285,15 @@ export interface VersionDoc {
   options?: QuoteOption[];
   /** The option the customer said yes to. */
   acceptedOptionId?: string;
+  /**
+   * Set when the version is marked as sent. The customer's private link is worked out from it and
+   * a secret only the server holds, so the link itself is never stored (see customer-link.ts).
+   */
+  linkSalt?: string;
+  /** The address the link was last emailed to from the CRM. */
+  sentTo?: string;
+  /** Who recorded the answer: a member of staff, or the customer on their link. */
+  answeredBy?: "staff" | "customer";
   createdAt: Date;
   createdBy: string;
   updatedAt: Date;

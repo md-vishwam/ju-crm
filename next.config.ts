@@ -12,6 +12,14 @@ const nextConfig: NextConfig = {
     // Files are uploaded through server actions (up to 4 MB each; Vercel caps a request at 4.5 MB).
     serverActions: { bodySizeLimit: "5mb" },
   },
+  async headers() {
+    return [
+      // No page of this site is ever shown inside another site's frame.
+      { source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "X-Content-Type-Options", value: "nosniff" }] },
+      // A customer's private link: its address is never passed on to another site or kept by a search engine.
+      { source: "/c/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

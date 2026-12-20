@@ -1,13 +1,18 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { CrmError, newId } from "./customers";
 import { collections } from "./db";
+import { appUrl, emailEnabled, sendEmail } from "./email";
+import { versionEmail } from "./email-templates";
 import { deleteFile, readFile } from "./files";
-import { isOpen, STAGE } from "./inquiry-rules";
+import { formatDay, isOpen, STAGE } from "./inquiry-rules";
+import { customerWord, firstName, linkLastDay } from "./link-rules";
+import { linkToken } from "./link-token";
 import { money, optionLine, type PricesData } from "./quote-rules";
 import { dayProblem, stageOnAccepted, stageOnRequest, stageOnSent, versionName, waitingOn } from "./round-rules";
 import type { Session } from "./session";
-import type { ActivityDoc, InquiryDoc, InquiryStage, StoredFile, SupplierRequestDoc, VersionDoc } from "./types";
+import type { ActivityDoc, InquiryDoc, InquiryStage, QuoteOption, StoredFile, SupplierRequestDoc, VersionDoc } from "./types";
 import { storeUpload } from "./uploads";
 
 /**
@@ -39,6 +44,12 @@ export const VersionInput = z.object({
 });
 export type VersionInput = z.infer<typeof VersionInput>;
 
+export const EmailVersionInput = z.object({
+  to: z.email("That is not an email address.").max(200),
+  message: words(1500, "your message"),
+});
+export type EmailVersionInput = z.infer<typeof EmailVersionInput>;
+
 export const CustomerAnswerInput = z.object({
   answer: z.enum(["accepted", "changes"], "Say whether they accepted it or asked for changes."),
   text: words(2000, "what they said"),
@@ -50,6 +61,9 @@ export type CustomerAnswerInput = z.infer<typeof CustomerAnswerInput>;
 
 type InquiryLite = Pick<InquiryDoc, "_id" | "customerId" | "stage" | "destinations" | "openRequests" | "openVersions">;
 
+/** Whoever did something: a signed-in member of staff, or the customer on their private link. */
+export type Actor = Pick<Session, "uid" | "name">;
+
 async function inquiryFor(id: string, opts: { mustBeOpen: boolean }): Promise<InquiryLite> {
   const { inquiries } = await collections();
   const i = await inquiries.findOne({ _id: id }, { projection: { customerId: 1, stage: 1, destinations: 1, openRequests: 1, openVersions: 1 } });
@@ -58,7 +72,7 @@ async function inquiryFor(id: string, opts: { mustBeOpen: boolean }): Promise<In
   return i;
 }
 
-async function log(user: Session, i: Pick<InquiryDoc, "_id" | "customerId">, kind: ActivityDoc["kind"], text: string, at: Date) {
+async function log(user: Actor, i: Pick<InquiryDoc, "_id" | "customerId">, kind: ActivityDoc["kind"], text: string, at: Date) {
   const { activity } = await collections();
   await activity.insertOne({ _id: newId(), inquiryId: i._id, customerId: i.customerId, at, by: user.uid, byName: user.name, kind, text: text.slice(0, 1500) });
 }
@@ -68,7 +82,7 @@ async function log(user: Session, i: Pick<InquiryDoc, "_id" | "customerId">, kin
  * "waiting since" clock whenever the move changes hands (a supplier answered, the customer asked
  * for changes), even if the stage stays the same.
  */
-async function settle(user: Session, before: InquiryLite, now: Date, to?: InquiryStage): Promise<void> {
+async function settle(user: Actor, before: InquiryLite, now: Date, to?: InquiryStage): Promise<void> {
   const { inquiries, supplierRequests, versions } = await collections();
   const [requests, requestsOpen, made, withCustomer] = await Promise.all([
     supplierRequests.countDocuments({ inquiryId: before._id }),
@@ -228,7 +242,8 @@ export async function markVersionSent(user: Session, inquiryId: string, versionI
   if (version.kind === "quote" && !version.options?.length) throw new CrmError("Set the prices before marking a quote as sent.");
   const { versions } = await collections();
   const now = new Date();
-  const done = await versions.updateOne({ _id: versionId, status: "draft" }, { $set: { status: "sent", sentOn, updatedAt: now, updatedBy: user.uid } });
+  // The customer's private link starts to work now. It is made from this salt (see customer-link.ts).
+  const done = await versions.updateOne({ _id: versionId, status: "draft" }, { $set: { status: "sent", sentOn, linkSalt: version.linkSalt ?? randomBytes(16).toString("hex"), updatedAt: now, updatedBy: user.uid } });
   if (done.modifiedCount === 0) throw new CrmError("That version is already marked as sent.");
   // An older version the customer never answered is overtaken by this one.
   const overtaken = await versions.find({ inquiryId, status: "sent", no: { $lt: version.no } }, { projection: { no: 1, kind: 1 } }).toArray();
@@ -236,6 +251,47 @@ export async function markVersionSent(user: Session, inquiryId: string, versionI
   const name = versionName(version);
   await log(user, inquiry, "version", `${name} sent to the customer.${overtaken.length ? ` It replaces ${overtaken.map(versionName).join(", ")}, which had no answer.` : ""}`, now);
   await settle(user, inquiry, now, stageOnSent(version.kind));
+  return name;
+}
+
+/**
+ * Emails the customer the private link to a version, from the CRM. A version that has not been sent
+ * is marked as sent today once the email has gone; one already with the customer can be emailed again.
+ * If the email does not go out, nothing is marked.
+ */
+export async function emailVersion(user: Session, inquiryId: string, versionId: string, input: EmailVersionInput, today: string): Promise<string> {
+  const inquiry = await inquiryFor(inquiryId, { mustBeOpen: true });
+  const version = await versionFor(inquiryId, versionId);
+  if (version.status !== "draft" && version.status !== "sent") throw new CrmError("That version can't be emailed any more: it has been answered, replaced or discarded.");
+  if (version.kind === "quote" && !version.options?.length) throw new CrmError("Set the prices before emailing a quote.");
+  if (!emailEnabled()) throw new CrmError("Email is not set up on this site yet, so nothing was sent. Mark it as sent and copy the link instead.");
+  const { versions, customers } = await collections();
+  // The link is made from the version's salt, so that has to exist before the email is written.
+  // The link itself only starts to work when the version is marked as sent, a moment after the email goes.
+  let salt = version.linkSalt;
+  if (!salt) {
+    await versions.updateOne({ _id: versionId, linkSalt: { $exists: false } }, { $set: { linkSalt: randomBytes(16).toString("hex") } });
+    salt = (await versions.findOne({ _id: versionId }, { projection: { linkSalt: 1 } }))?.linkSalt;
+  }
+  const token = linkToken({ _id: versionId, linkSalt: salt });
+  if (!token) throw new CrmError("The link could not be made. Try again.");
+  const customer = await customers.findOne({ _id: inquiry.customerId }, { projection: { name: 1 } });
+  const mail = versionEmail({
+    firstName: firstName(customer?.name ?? ""),
+    word: customerWord(version.kind),
+    title: version.title,
+    url: `${await appUrl()}/c/${versionId}/${token}`,
+    lastDay: formatDay(linkLastDay(version.sentOn ?? today)),
+    message: input.message,
+  });
+  const from = process.env.EMAIL_FROM?.trim();
+  const status = await sendEmail({ kind: "customer_link", to: input.to, ...mail, ...(from ? { replyTo: from } : {}) });
+  const name = versionName(version);
+  if (status !== "sent") throw new CrmError(`The email did not go out, so ${version.status === "draft" ? "nothing was marked as sent" : "nothing changed"}. Try again in a minute, or copy the link and send it yourself.`);
+  if (version.status === "draft") await markVersionSent(user, inquiryId, versionId, today, today);
+  const now = new Date();
+  await versions.updateOne({ _id: versionId }, { $set: { sentTo: input.to, updatedAt: now, updatedBy: user.uid } });
+  await log(user, inquiry, "version", `${name} emailed to ${input.to}.`, new Date(now.getTime() + 2));
   return name;
 }
 
@@ -281,8 +337,11 @@ export async function discardVersion(user: Session, inquiryId: string, versionId
   return name;
 }
 
-/** Records what the customer said about a version they were sent. */
-export async function recordCustomerAnswer(user: Session, inquiryId: string, versionId: string, input: CustomerAnswerInput, today: string): Promise<{ name: string; accepted: boolean }> {
+/**
+ * Records what the customer said about a version they were sent. `by` says who is recording it:
+ * staff who heard it from the customer, or the customer themselves on their link.
+ */
+export async function recordCustomerAnswer(user: Actor, inquiryId: string, versionId: string, input: CustomerAnswerInput, today: string, by: "staff" | "customer" = "staff"): Promise<{ name: string; accepted: boolean; option?: QuoteOption }> {
   const inquiry = await inquiryFor(inquiryId, { mustBeOpen: true });
   const version = await versionFor(inquiryId, versionId);
   if (version.status !== "sent" || !version.sentOn) throw new CrmError(version.status === "draft" ? "Mark it as sent first." : "That version already has the customer's answer.");
@@ -298,14 +357,15 @@ export async function recordCustomerAnswer(user: Session, inquiryId: string, ver
   const now = new Date();
   const done = await versions.updateOne(
     { _id: versionId, status: "sent" },
-    { $set: { status: input.answer, answeredOn: input.on, updatedAt: now, updatedBy: user.uid, ...(input.text ? { answer: input.text } : {}), ...(chosen ? { acceptedOptionId: chosen.id } : {}) } },
+    { $set: { status: input.answer, answeredOn: input.on, answeredBy: by, updatedAt: now, updatedBy: user.uid, ...(input.text ? { answer: input.text } : {}), ...(chosen ? { acceptedOptionId: chosen.id } : {}) } },
   );
   if (done.modifiedCount === 0) throw new CrmError("That version already has the customer's answer.");
   const name = versionName(version);
   const which = chosen ? `${options.length > 1 ? `, ${chosen.name}` : ""} (${optionLine(chosen, version.currency ?? "AUD")})` : "";
-  await log(user, inquiry, "version", accepted ? `The customer accepted ${name}${which}.${input.text ? ` ${input.text}` : ""}` : `The customer asked for changes to ${name}: ${input.text}`, now);
+  const how = by === "customer" ? " on their link" : "";
+  await log(user, inquiry, "version", accepted ? `The customer accepted ${name}${which}${how}.${input.text ? ` ${input.text}` : ""}` : `The customer asked for changes to ${name}${how}: ${input.text}`, now);
   await settle(user, inquiry, now, accepted ? stageOnAccepted(version.kind) : undefined);
-  return { name, accepted };
+  return { name, accepted, option: chosen };
 }
 
 // ---------------------------------------------------------------- reading

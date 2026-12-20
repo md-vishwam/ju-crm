@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v e f g, then z
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x e f g, then z (y by itself, see its note)
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -258,6 +258,26 @@ async function rounds() {
     versions: () => col("versions").find({ inquiryId: first._id }).sort({ no: 1 }).toArray(),
     history: async () => (await col("activity").find({ inquiryId: first._id }).sort({ at: 1 }).toArray()).map((a) => a.text),
     pdf: (name) => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" }),
+  };
+}
+
+/** What the customer-link phases share: the test inquiry made by phase w, and ways to look at it. */
+async function linked() {
+  const base = await crm();
+  const customer = await col("customers").findOne({ phoneKey: "61491570158" });
+  const first = customer ? await col("inquiries").findOne({ customerId: customer._id }) : null;
+  if (!first) throw new Error("The link test inquiry is missing: run phase w first.");
+  return {
+    ...base,
+    first,
+    iPage: `/inquiries/${first._id}`,
+    inq: () => col("inquiries").findOne({ _id: first._id }),
+    versions: () => col("versions").find({ inquiryId: first._id }).sort({ no: 1 }).toArray(),
+    activity: () => col("activity").find({ inquiryId: first._id }).sort({ at: 1 }).toArray(),
+    pdf: (name) => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" }),
+    // The newest customer link on a staff page, as a path on this site.
+    linkOf: (html) => /value="https?:\/\/[^"/]+(\/c\/[0-9a-f]{24}\/[A-Za-z0-9_-]{43})"/.exec(html)?.[1] ?? null,
+    lastMail: (kind) => col("outbox").find({ kind }).sort({ createdAt: -1 }).limit(1).next(),
   };
 }
 
@@ -885,6 +905,127 @@ const PHASES = {
     check("an approved inquiry keeps both lists but offers nothing more to add", approved.text.includes("Itinerary v1") && approved.text.includes("Test Rounds Supplier (test)") && !approved.html.includes('name="supplierId"') && !approved.html.includes('name="fromRequestId"') && !approved.html.includes('name="answer"'));
   },
 
+  // ------------------------------------------------------------ the customer's private link (w, x; y is run by itself with a made-up email key)
+  async w() {
+    const { admin, add } = await crm();
+    await add({ name: "Test Link Example", phone: "0491 570 158", email: "test-link@example.invalid", destinations: "Rajasthan (test)" });
+    const { iPage, inq, versions, activity, pdf, linkOf, lastMail } = await linked();
+    const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
+    const first = await admin.submit(iPage, 'name="fromRequestId"', { title: "Rajasthan, 10 nights", note: "STAFF NOTE: margin is thin.", ...(filesOn ? { file: pdf("Rajasthan itinerary.pdf") } : {}) }, "Save and mark as sent today");
+    const [v1] = await versions();
+    const link = linkOf(first.html);
+    check(
+      "a sent version has a private link on the staff page with the last day it works; the link itself is not kept in the database",
+      v1?.status === "sent" && !!v1.linkSalt && !!link && link.startsWith(`/c/${v1._id}/`) && first.text.includes("The customer's private link") && /It works until \d{1,2} \w+ \d{4}, or until they answer\./.test(first.text) && !JSON.stringify(v1).includes(link.split("/")[3]),
+      `${link} ${first.text.slice(0, 200)}`,
+    );
+    check("with no email key here, the page says the CRM can't send it and offers no email form", process.env.RESEND_API_KEY ? true : first.text.includes("Email is not set up on this site yet") && !first.html.includes('name="to"'));
+
+    const visitor = new Browser("visitor");
+    const page = await visitor.get(link);
+    check(
+      "the link opens without signing in and shows the itinerary and what the customer can do, with nothing meant for staff",
+      page.path === link && page.text.includes("Rajasthan, 10 nights") && page.text.includes("For Test") && page.text.includes("Your itinerary, version 1") && page.text.includes("Accept this itinerary") && page.text.includes("Or ask for changes") && !page.text.includes("STAFF NOTE") && !page.html.includes("STAFF NOTE") && !page.text.includes("Follow-ups") && !page.html.includes("/inquiries/") && (!filesOn || page.text.includes("Rajasthan-itinerary.pdf")),
+      page.text.slice(0, 300),
+    );
+    if (filesOn) {
+      const file = await fetch(`${BASE}${link}/file`);
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const dl = await fetch(`${BASE}${link}/file?download=1`);
+      await dl.arrayBuffer();
+      check("the file on the link comes back exactly, to open or to download, and is never stored by the browser", file.status === 200 && bytes.equals(await store.read(v1.file.key)) && file.headers.get("content-disposition")?.startsWith("inline") && dl.headers.get("content-disposition")?.startsWith("attachment") && file.headers.get("cache-control")?.includes("no-store"), `${file.status} ${file.headers.get("content-disposition")}`);
+    }
+    const wrong = link.slice(0, -1) + (link.endsWith("A") ? "B" : "A");
+    const bad = await visitor.get(wrong);
+    const badFile = await fetch(`${BASE}${wrong}/file`);
+    await badFile.arrayBuffer();
+    const never = await visitor.get(`/c/${"0".repeat(24)}/${link.split("/")[3]}`);
+    check("a link that is one letter out, or for something that does not exist, shows the same 'not valid' page and gives no file", bad.text.includes("This link is not valid any more") && !bad.text.includes("Rajasthan") && badFile.status === 404 && never.text.includes("This link is not valid any more"), `${bad.text.slice(0, 120)} ${badFile.status}`);
+
+    const blank = await visitor.submit(link, 'value="changes"', { text: "   " }, "Ask for changes");
+    check("asking for changes with nothing typed is refused", blank.text.includes("Please tell us what you would like changed.") && (await versions())[0].status === "sent", blank.text.slice(0, 200));
+    const asked = await visitor.submit(link, 'value="changes"', { text: "Two more nights in Udaipur please." }, "Ask for changes");
+    const v1b = (await versions())[0];
+    const i = await inq();
+    const last = (await activity()).at(-1);
+    const mail = await lastMail("customer_answer");
+    check(
+      "the customer's own request for changes is recorded as theirs, the move comes back to us, and staff are emailed",
+      v1b.status === "changes" && v1b.answeredBy === "customer" && v1b.answer === "Two more nights in Udaipur please." && i.openVersions === 0 && i.stage === "with_customer" && last.text === "The customer asked for changes to Itinerary v1 on their link: Two more nights in Udaipur please." && last.byName === "Test Link Example (on their link)" &&
+        TEST_EMAIL.test(mail?.to ?? "") && mail.subject === "Test Link Example asked for changes to Itinerary v1" && mail.text.includes("They want: Two more nights in Udaipur please.") && mail.text.includes(`${iPage}#versions`),
+      `${JSON.stringify({ s: v1b.status, by: v1b.answeredBy })} ${last.text} | ${last.byName} | ${mail?.subject}`,
+    );
+    const fileAfter = await fetch(`${BASE}${link}/file`);
+    await fileAfter.arrayBuffer();
+    check("after they answer, the link only says what happened: no buttons and no file", asked.text.includes("Thank you: we have your changes") && asked.text.includes("You asked for: Two more nights in Udaipur please.") && !asked.html.includes('value="accepted"') && !asked.html.includes('value="changes"') && fileAfter.status === 404, `${asked.text.slice(0, 200)} ${fileAfter.status}`);
+    const staff = await admin.get(iPage);
+    check("the staff page shows it was the customer who answered, and that it is our move", staff.text.includes("changes asked") && staff.text.includes("by the customer on their link") && staff.text.includes("your move") && !staff.text.includes("The customer's private link"), staff.text.slice(0, 200));
+  },
+
+  async x() {
+    const { admin, plus, iPage, inq, versions, activity, linkOf, lastMail } = await linked();
+    await admin.submit(iPage, 'name="fromRequestId"', { kind: "quote", title: "Rajasthan, 12 nights", note: "Two hotel grades." });
+    const q = (await versions()).at(-1);
+    const sent = await admin.submit(`${iPage}/versions/${q._id}/prices`, 'name="optName"', { currency: "AUD", markupPct: "12", optName: ["Option 1", "Option 2"], optPeople: ["2", "2"], optPerPerson: ["2,400", "2,950"], optCost: ["250,000", "306,000"], optCostCurrency: ["INR", "INR"], optRate: ["58.2", "58.2"] }, "Save and mark as sent today");
+    const link = linkOf(sent.html);
+    const visitor = new Browser("visitor");
+    const page = await visitor.get(link);
+    check(
+      "the customer's link for a quote shows each option's price per person and total, and none of the supplier's figures or staff notes",
+      !!link && page.text.includes("Your quote, version 2") && page.text.includes("AUD 2,400 per person, AUD 4,800 for 2 people") && page.text.includes("AUD 2,950 per person, AUD 5,900 for 2 people") && page.text.includes("Accept the option I chose") && !/Supplier|Margin|markup|INR|Two hotel grades/i.test(page.text) && !/250,?000|306,?000|58\.2|Two hotel grades/.test(page.html),
+      page.text.slice(0, 400),
+    );
+    const none = await visitor.submit(link, 'value="accepted"', {}, "Accept the option I chose");
+    check("accepting without choosing an option is refused", none.text.includes("Please choose one of the options.") && (await versions()).at(-1).status === "sent", none.text.slice(0, 200));
+    const opts = (await versions()).at(-1).options;
+    const yes = await visitor.submit(link, 'value="accepted"', { optionId: opts[1].id, text: "Looks great." }, "Accept the option I chose");
+    const done = (await versions()).at(-1);
+    const i = await inq();
+    const last = (await activity()).filter((a) => a.kind === "version").at(-1);
+    const mail = await lastMail("customer_answer");
+    check(
+      "the customer accepting an option on their link makes the inquiry Approved, records the option, and emails staff",
+      done.status === "accepted" && done.acceptedOptionId === opts[1].id && done.answeredBy === "customer" && i.stage === "approved" && last.text === "The customer accepted Quote v2, Option 2 (AUD 2,950 per person, AUD 5,900 for 2 people) on their link. Looks great." && mail.subject === "Test Link Example accepted Quote v2" && mail.text.includes("Option 2: AUD 2,950 per person, AUD 5,900 for 2 people. They added: Looks great."),
+      `${done.status} ${i.stage} | ${last.text} | ${mail?.subject}`,
+    );
+    check("the link then thanks them and names what they chose, with nothing left to press", yes.text.includes("Thank you: you accepted this quote") && yes.text.includes("You chose Option 2: AUD 2,950 per person, AUD 5,900 for 2 people.") && !yes.html.includes('value="accepted"'), yes.text.slice(0, 300));
+    const again = await fetch(`${BASE}${link}`, { method: "POST", body: new URLSearchParams({ vid: q._id, token: link.split("/")[3], answer: "changes", text: "Changed my mind." }), headers: { origin: BASE }, redirect: "manual" });
+    await again.arrayBuffer();
+    check("a second answer can't be slipped in afterwards", (await versions()).at(-1).status === "accepted" && (await versions()).at(-1).answer === "Looks great.");
+    await col("versions").updateOne({ _id: q._id }, { $set: { sentOn: plus(-31) } });
+    const late = await visitor.get(link);
+    check("31 days after it was sent, the link stops working", late.text.includes("This link is not valid any more") && !late.text.includes("Rajasthan"), late.text.slice(0, 160));
+  },
+
+  // Run by itself with a made-up email key, for the app and for this run alike:
+  //   RESEND_API_KEY=re_made_up ... next start, and RESEND_API_KEY=re_made_up node scripts/flow-test.mjs y
+  async y() {
+    if (!process.env.RESEND_API_KEY) throw new Error("Phase y needs a made-up RESEND_API_KEY, to see what happens when the email service refuses.");
+    // With a made-up key the sign-in code email is refused too. The code is still kept under Admin › Emails, so use it from there.
+    const early = new Browser("admin");
+    if ((await early.get("/")).path !== "/") {
+      await early.submit("/login", 'name="password"', { email: ADMIN, password: state.adminPw });
+      await early.submit("/login/code", 'name="code"', { code: codeOf(await lastEmail(ADMIN, "signin_code")) });
+    }
+    const { admin, add } = await crm();
+    await add({ name: "Test Email Example", phone: "0491 570 159", email: "test-email@example.invalid", destinations: "Bhutan (test)" });
+    const customer = await col("customers").findOne({ phoneKey: "61491570159" });
+    const first = await col("inquiries").findOne({ customerId: customer._id });
+    const iPage = `/inquiries/${first._id}`;
+    const draft = await admin.submit(iPage, 'name="fromRequestId"', { title: "Bhutan, 7 nights", note: "First draft." });
+    check("with email set up, a version not yet sent offers to email it, with the customer's address filled in", /name="to"[^>]*value="test-email@example.invalid"/.test(draft.html) && draft.text.includes("Email it and mark as sent today"), draft.text.slice(0, 200));
+    const typo = await admin.submit(iPage, 'name="to"', { to: "not-an-address", message: "" }, "Email it and mark as sent today");
+    check("an address that is not an email address is refused", typo.text.includes("That is not an email address.") && (await col("versions").findOne({ inquiryId: first._id })).status === "draft", typo.text.slice(0, 200));
+    const refused = await admin.submit(iPage, 'name="to"', { to: "test-email@example.invalid", message: "Here it is." }, "Email it and mark as sent today");
+    const v = await col("versions").findOne({ inquiryId: first._id });
+    const mail = await col("outbox").find({ kind: "customer_link" }).sort({ createdAt: -1 }).limit(1).next();
+    check(
+      "when the email service refuses, the CRM says so, marks nothing as sent, and keeps the email so the link can be passed on by hand",
+      refused.text.includes("The email did not go out, so nothing was marked as sent.") && v.status === "draft" && !v.sentOn && mail?.status === "failed" && mail.to === "test-email@example.invalid" && mail.subject === "Your itinerary from Journeys Unlimited: Bhutan, 7 nights" && mail.text.includes("Here it is.") && /\/c\/[0-9a-f]{24}\/[A-Za-z0-9_-]{43}/.test(mail.text),
+      `${refused.text.slice(0, 200)} ${v.status} ${mail?.status} ${mail?.subject}`,
+    );
+  },
+
   // ------------------------------------------------------------ change password
   async e() {
     const admin = new Browser("admin");
@@ -964,6 +1105,9 @@ const PHASES = {
         await store.remove(key);
         removed.roundFiles++;
       }
+    // The counters that limit tries on a customer's link: for the test versions, and for this computer's own address.
+    const testVersions = (await col("versions").find({ customerId: { $in: testCustomers } }, { projection: { _id: 1 } }).toArray()).map((v) => v._id);
+    await col("rate_limits").deleteMany({ $or: [{ _id: { $in: testVersions.map((v) => `link-answer:${v}`) } }, { _id: /^link-answer-ip:(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1|unknown)$/ }] });
     removed.requests = (await col("supplier_requests").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.versions = (await col("versions").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.activity = (await col("activity").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
@@ -1021,9 +1165,10 @@ const PHASES = {
   },
 };
 
-const wanted = process.argv[2] === "all" ? Object.keys(PHASES) : [process.argv[2]];
+// "all" leaves out y, which needs the app started with a made-up email key.
+const wanted = process.argv[2] === "all" ? Object.keys(PHASES).filter((p) => p !== "y") : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p q r s t u v e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;

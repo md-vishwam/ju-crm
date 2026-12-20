@@ -77,7 +77,7 @@ export function requestLine(r: Pick<SupplierRequestDoc, "status" | "sentOn" | "b
 }
 
 /** "Not sent yet", "Sent 12 Dec 2026 · waiting 3 days", "Sent 12 Dec 2026 · accepted 15 Dec 2026". */
-export function versionLine(v: Pick<VersionDoc, "status" | "sentOn" | "answeredOn">, today: string): string {
+export function versionLine(v: Pick<VersionDoc, "status" | "sentOn" | "answeredOn" | "answeredBy">, today: string): string {
   if (v.status === "discarded") return "Discarded before it was sent";
   if (v.status === "draft" || !v.sentOn) return "Not sent yet";
   const sent = `Sent ${formatDay(v.sentOn)}`;
@@ -87,5 +87,5 @@ export function versionLine(v: Pick<VersionDoc, "status" | "sentOn" | "answeredO
   }
   if (v.status === "replaced") return `${sent} · replaced by a newer version before they answered`;
   const on = v.answeredOn ? ` ${formatDay(v.answeredOn)}` : "";
-  return `${sent} · ${v.status === "accepted" ? "accepted" : "changes asked"}${on}`;
+  return `${sent} · ${v.status === "accepted" ? "accepted" : "changes asked"}${on}${v.answeredBy === "customer" ? " by the customer on their link" : ""}`;
 }

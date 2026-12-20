@@ -7,6 +7,8 @@ import { PendingButton } from "@/components/pending-button";
 import { Notes, one, sydney } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { normalisePhone, whatsappLink } from "@/lib/contact";
+import { staffLink } from "@/lib/customer-link";
+import { emailEnabled } from "@/lib/email";
 import { filesEnabled } from "@/lib/files";
 import { customerInquiries, loadInquiry } from "@/lib/inquiries";
 import {
@@ -68,6 +70,8 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
   const stage = STAGE[i.stage];
   const open = isOpen(i.stage);
   const waiting = waitingOn(i);
+  // The private link for each version that is with the customer, to copy or email.
+  const links = Object.fromEntries(await Promise.all(rounds.versions.filter((v) => v.status === "sent").map(async (v) => [v._id, await staffLink(v)] as const)));
   const days = daysInStage(i.stageSince, now);
   const n = nights(i);
   const going = customer.travellers.filter((t) => i.travellerIds.includes(t.id));
@@ -216,7 +220,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
           </section>
 
           <SupplierRequests inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} requests={rounds.requests} suppliers={suppliers} />
-          <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} title={i.destinations} />
+          <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} title={i.destinations} links={links} customerEmail={customer.email} emailOn={emailEnabled()} />
 
           <section className="order-3 min-w-0 rounded-2xl border border-line bg-card p-5 lg:order-none">
             <h2 className="font-display text-xl text-navy">History</h2>

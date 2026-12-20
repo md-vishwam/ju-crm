@@ -56,7 +56,7 @@ Shorter paths:
 
 ### Stage 1: inquiry to approved quote (building now)
 
-Built so far: 1 (except the website form), 2, 3, 4 and 6, plus the supplier list. Next: 5 (the customer link), then the website form.
+Built so far: 1 (except the website form), 2, 3, 4, 5 and 6, plus the supplier list. Next: the website form, then the go-live list.
 
 1. **Customers and inquiries.** Travellers with ages. Source (WhatsApp, website, phone, referral), trip type (family visit, wedding, pilgrimage, holiday), destinations (any), tentative dates, departure city, flights needed, budget, next follow-up date, activity log. A warning when the same phone or email inquires again. Inquiries come in by a quick add (for WhatsApp messages) and a form for the website.
 2. **Packages.** Pathik's library by destination, no prices. Upload an existing file or type day by day.
@@ -85,7 +85,7 @@ How packages and suppliers work (built 19 Dec 2026):
 - **A package** has a name, the places, nights, a short summary and notes for staff. Its content is day-by-day text, one file (PDF, Word .docx or a picture, up to 4 MB), or both. No prices anywhere.
 - **Files are private.** They sit in storage with no public address and are only served to someone signed in. The file's type is judged from its own bytes, not its name. Word files are always downloaded, never opened in the browser.
 - **Packages for the same place come first** on an inquiry: a package matches when it shares a place name with the inquiry.
-- **Packages sent:** on an inquiry Pathik ticks the packages he sent. Each is written in the history with the name it had then, and a New inquiry moves to Packages sent. Until the customer link is built (item 5) he sends the file himself.
+- **Packages sent:** on an inquiry Pathik ticks the packages he sent. Each is written in the history with the name it had then, and a New inquiry moves to Packages sent. He sends the package file himself; the customer link is for itineraries and quotes.
 - **A supplier** has a name, country, the places they cover, a contact person, phone, email, the currency they quote in (a three-letter code) and notes.
 - **Nothing is deleted.** A package is marked "No longer offered" and a supplier "No longer used", which hides them from pick lists.
 - **File uploads on the live site need its R2 bucket** (go-live list, item 3). Until then the package form says files can't be added there; typed packages work everywhere.
@@ -99,7 +99,7 @@ How rounds work (built 19 Dec 2026):
 - **A sent version never changes.** The customer's answer is recorded on it: accepted, or what they want changed. The next round is a new version. Sending a newer version marks an older unanswered one as replaced.
 - **The stage moves by itself:** asking for an itinerary → With supplier; asking for a price → Quote requested; an itinerary sent → With customer; a quote sent → Quote sent; an itinerary accepted → Itinerary agreed; a quote accepted → Approved. Any stage can still be chosen by hand.
 - **Whose move it is follows what is recorded, not only the stage.** When every supplier asked has answered, or the customer has answered every version sent, the inquiry is "your move" on the page and on Follow-ups, and the waiting clock starts again from that moment.
-- **Files** are the supplier's own and the Journeys Unlimited one, kept privately (see How it runs) and opened only by someone signed in. Until item 5 is built Pathik sends the file to the customer himself.
+- **Files** are the supplier's own and the Journeys Unlimited one, kept privately (see How it runs) and opened only by someone signed in. The customer sees the Journeys Unlimited file through their private link (below).
 
 How prices work (built 20 Dec 2026):
 
@@ -110,6 +110,17 @@ How prices work (built 20 Dec 2026):
 - **On the inquiry** each option reads "AUD 3,685 per person, AUD 14,740 for 4 people", with a staff line for the supplier's amount and the margin.
 - **Once sent, the prices are fixed.** A change of price is a new version.
 - **The customer's yes names an option.** With one option it is that one; with more, the answer must say which. The chosen option is marked and written in the history.
+
+How the customer link works (built 20 Dec 2026):
+
+- **Every sent version has one private link.** No login. It appears on the inquiry with a Copy button, so Pathik can paste it into WhatsApp, and the last day it works.
+- **What the customer sees:** the title, the Journeys Unlimited file to open or download and, on a quote, each option's price per person and total. Never the supplier's amounts, the exchange rate, the markup, the margin or staff notes.
+- **What the customer can do:** "Accept" (choosing the option on a quote with more than one) with an optional line, or "Ask for changes" saying what they want. Either is recorded exactly as when staff record it (the stage moves, the history says it came from their link) and everyone who signs in gets an email saying what the customer answered.
+- **One answer per link.** Once answered, the link only says what was answered. After a yes the file can still be opened; after a request for changes, or once a newer version is sent, it can't.
+- **A link stops working** 30 days after the version was sent, when it is answered or replaced, or if the version is discarded. A dead link shows one plain page that says to contact Journeys Unlimited, whatever the reason.
+- **"Email it"** sends the link from operations@journeysunlimited.au to the customer's email (which can be typed over) with an optional line from Pathik, and marks a version not yet sent as sent that day. If the email does not go out, nothing is marked. Replies go to operations@. Real sending needs the email key (go-live list); until then the page says so and the link is copied by hand.
+- **The link is hard to guess and is not kept anywhere.** It is worked out from a secret only the site knows, so a copy of the database does not contain working links. Tries at answering are limited (20 in 15 minutes).
+- **The page tells browsers** not to pass its address to other sites and search engines not to list it.
 
 What Pathik's sample files showed (19 Dec 2026; kept in `docs/` on Maulik's Mac, never in the repo):
 
