@@ -171,7 +171,10 @@ class Browser {
   }
   /** Finds the form on the page whose HTML contains `marker`, fills it in and posts it. */
   async submit(p, marker, fields = {}, button) {
-    const page = await this.get(p);
+    return this.post(await this.get(p), marker, fields, button, p);
+  }
+  /** Posts a form from a page fetched earlier: what a browser tab left open would send. */
+  async post(page, marker, fields = {}, button, p = page.path) {
     const forms = [...page.html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/g)].map((m) => m[0]);
     const form = forms.find((f) => f.includes(marker));
     if (!form) throw new Error(`No form containing ${marker} on ${p} (landed on ${page.path}, ${forms.length} forms there)`);
@@ -989,9 +992,10 @@ const PHASES = {
       `${done.status} ${i.stage} | ${last.text} | ${mail?.subject}`,
     );
     check("the link then thanks them and names what they chose, with nothing left to press", yes.text.includes("Thank you: you accepted this quote") && yes.text.includes("You chose Option 2: AUD 2,950 per person, AUD 5,900 for 2 people.") && !yes.html.includes('value="accepted"'), yes.text.slice(0, 300));
-    const again = await fetch(`${BASE}${link}`, { method: "POST", body: new URLSearchParams({ vid: q._id, token: link.split("/")[3], answer: "changes", text: "Changed my mind." }), headers: { origin: BASE }, redirect: "manual" });
-    await again.arrayBuffer();
-    check("a second answer can't be slipped in afterwards", (await versions()).at(-1).status === "accepted" && (await versions()).at(-1).answer === "Looks great.");
+    // A second tab left open before they answered still has the form: posting it must change nothing.
+    const again = await visitor.post(page, 'value="changes"', { text: "Changed my mind." }, "Ask for changes");
+    const still = (await versions()).at(-1);
+    check("a second answer from a tab left open is refused and changes nothing", again.text.includes("This has already been answered.") && still.status === "accepted" && still.answer === "Looks great." && (await activity()).filter((a) => a.kind === "version").at(-1).text === last.text, `${again.text.slice(0, 200)} ${still.status}`);
     await col("versions").updateOne({ _id: q._id }, { $set: { sentOn: plus(-31) } });
     const late = await visitor.get(link);
     check("31 days after it was sent, the link stops working", late.text.includes("This link is not valid any more") && !late.text.includes("Rajasthan"), late.text.slice(0, 160));
