@@ -829,7 +829,7 @@ const PHASES = {
     const saved = await admin.submit("/admin/settings", 'name="alertEmails"', { alertEmails: (before.alertEmails ?? []).join(", "), markupPct: "12" });
     check("the usual markup is saved in Settings", saved.text.includes("the usual markup") && (await col("settings").findOne({ _id: "settings" })).markupPct === 12, saved.text.slice(0, 200));
 
-    const quote = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 21 nights", note: "Two hotel grades." }, "Save and mark as sent today");
+    const quote = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 21 nights", note: "Two hotel grades.", fromRequestId: r2._id }, "Save and mark as sent today");
     const q = (await versions()).at(-1);
     check(
       "a quote is saved unsent and goes straight on to its prices page, which starts with the usual markup and the supplier's currency",
@@ -851,7 +851,7 @@ const PHASES = {
     const v = (await versions()).at(-1);
     check(
       "prices are saved on the quote: its currency, its markup and both options, and it is still not sent",
-      v.status === "draft" && v.currency === "AUD" && v.markupPct === 12 && v.options?.length === 2 && v.options[1].name === "Option 2" && v.options[1].perPerson === 3685 && v.options[1].people === 4 && v.options[1].cost === 767856 && v.options[1].costCurrency === "INR" && v.options[1].rate === 58.2 && priced.path === iPage && priced.text.includes(`The prices on Quote v${v.no} are saved.`),
+      v.status === "draft" && v.currency === "AUD" && v.markupPct === 12 && v.options?.length === 2 && v.options[1].name === "Option 2" && v.options[1].perPerson === 3685 && v.options[1].people === 4 && v.options[1].cost === 767856 && v.options[1].costCurrency === "INR" && v.options[1].rate === 58.2 && priced.path.startsWith(`${iPage}?note=`) && priced.text.includes(`The prices on Quote v${v.no} are saved.`),
       `${priced.path} ${JSON.stringify(v.options)} ${priced.text.slice(0, 160)}`,
     );
     check(
