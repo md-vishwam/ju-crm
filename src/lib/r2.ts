@@ -1,5 +1,5 @@
 import "server-only";
-import { AwsClient } from "aws4fetch";
+import { AwsV4Signer } from "aws4fetch";
 import { errorCode, listUrl, objectUrl, parseBucketUrl, parseList, type R2Object } from "./r2-address";
 
 /**
@@ -21,16 +21,40 @@ export const r2Enabled = () => settings() !== null;
 /** Set but not usable: a typo in the address is easier to find when something says so. */
 export const r2Misconfigured = () => !!process.env.R2_BUCKET_URL?.trim() && !r2Enabled();
 
-let cached: { id: string; client: AwsClient } | null = null;
 const open = () => {
   const s = settings();
   if (!s) throw new Error("File storage is not set up.");
-  // R2 ignores the region but the signature needs one; "auto" is what Cloudflare asks for.
-  if (cached?.id !== s.accessKeyId) cached = { id: s.accessKeyId, client: new AwsClient({ accessKeyId: s.accessKeyId, secretAccessKey: s.secretAccessKey, service: "s3", region: "auto", retries: 2 }) };
-  return { client: cached.client, address: s.address };
+  return s;
 };
 
 const TIMEOUT_MS = 20_000;
+const TRIES = 3;
+
+/**
+ * Signs one request and sends it. A request that the bucket fails with a busy or broken answer is
+ * tried again, signed afresh; everything done here is safe to repeat.
+ *
+ * The signed request is sent as an address plus plain options with the bytes themselves as the body,
+ * never as a ready-made Request object. Next wraps `fetch`, and when it is handed a Request it can
+ * rebuild it around the body as a stream of unknown length; R2 refuses an upload that does not say
+ * its length (411 MissingContentLength). Bytes always carry their length.
+ */
+async function send(url: string, options: { method?: "GET" | "PUT" | "DELETE"; body?: Uint8Array<ArrayBuffer>; contentType?: string } = {}): Promise<Response> {
+  const { accessKeyId, secretAccessKey } = open();
+  const method = options.method ?? "GET";
+  let res: Response | undefined;
+  for (let attempt = 0; attempt < TRIES; attempt++) {
+    // R2 ignores the region but the signature needs one; "auto" is what Cloudflare asks for.
+    const signed = await new AwsV4Signer({ url, method, headers: options.contentType ? { "Content-Type": options.contentType } : undefined, body: options.body, accessKeyId, secretAccessKey, service: "s3", region: "auto" }).sign();
+    res = await fetch(signed.url, { method, headers: Object.fromEntries(signed.headers), body: options.body, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (res.status < 500 && res.status !== 429) return res;
+    if (attempt < TRIES - 1) {
+      await res.arrayBuffer().catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 150 * 2 ** attempt));
+    }
+  }
+  return res!;
+}
 
 const failed = async (res: Response, doing: string) => {
   const code = errorCode(await res.text().catch(() => ""));
@@ -38,16 +62,14 @@ const failed = async (res: Response, doing: string) => {
 };
 
 export async function r2Put(key: string, data: Buffer, contentType: string): Promise<void> {
-  const { client, address } = open();
-  const res = await client.fetch(objectUrl(address, key), { method: "PUT", body: new Uint8Array(data), headers: { "Content-Type": contentType }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await send(objectUrl(open().address, key), { method: "PUT", body: new Uint8Array(data), contentType });
   if (!res.ok) throw await failed(res, "save the file");
   await res.arrayBuffer();
 }
 
 /** The file's bytes, or null when it is not there. */
 export async function r2Get(key: string): Promise<Buffer | null> {
-  const { client, address } = open();
-  const res = await client.fetch(objectUrl(address, key), { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await send(objectUrl(open().address, key));
   if (res.status === 404) {
     await res.arrayBuffer();
     return null;
@@ -58,19 +80,18 @@ export async function r2Get(key: string): Promise<Buffer | null> {
 
 /** Removes a file. One that is already gone is not an error. */
 export async function r2Delete(key: string): Promise<void> {
-  const { client, address } = open();
-  const res = await client.fetch(objectUrl(address, key), { method: "DELETE", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await send(objectUrl(open().address, key), { method: "DELETE" });
   if (!res.ok && res.status !== 404) throw await failed(res, "remove the file");
   await res.arrayBuffer();
 }
 
 /** Every file whose address starts with `prefix` (up to 5,000). */
 export async function r2List(prefix: string): Promise<R2Object[]> {
-  const { client, address } = open();
+  const { address } = open();
   const all: R2Object[] = [];
   let continuation: string | undefined;
   for (let page = 0; page < 5; page++) {
-    const res = await client.fetch(listUrl(address, prefix, continuation), { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await send(listUrl(address, prefix, continuation));
     if (!res.ok) throw await failed(res, "list the files");
     const { objects, next } = parseList(await res.text());
     all.push(...objects);
