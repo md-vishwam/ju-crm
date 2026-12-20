@@ -16,8 +16,9 @@ const nextConfig: NextConfig = {
     return [
       // No page of this site is ever shown inside another site's frame.
       { source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "X-Content-Type-Options", value: "nosniff" }] },
-      // A customer's private link: its address is never passed on to another site or kept by a search engine.
-      { source: "/c/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      // A customer's private link: its address is never passed on to another site or kept by a search engine,
+      // and the page is not kept by the browser or anything between it and us.
+      { source: "/c/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "private, no-store" }] },
     ];
   },
   turbopack: {
