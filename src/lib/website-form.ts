@@ -104,8 +104,10 @@ export async function receiveWebInquiry(input: WebInquiryInput, today: string): 
     if (e instanceof CrmError) throw new CrmError("That phone number doesn't look right. Please check the digits, with the country code if you are outside Australia.");
     throw e;
   }
-  const matches = await findByContact(contact);
-  // More than one customer can share a phone (a family). The first on file is taken; staff are told.
+  // More than one customer can share a phone (a family). One with both the phone and the email
+  // comes first, then the first on file; staff are told there were several.
+  const both = (c: { phoneKey?: string; email?: string }) => !!contact.phoneKey && !!contact.email && c.phoneKey === contact.phoneKey && c.email === contact.email;
+  const matches = (await findByContact(contact)).sort((a, b) => Number(both(b)) - Number(both(a)));
   const existing = matches[0];
   const notes: string[] = [];
   let customerId: string;

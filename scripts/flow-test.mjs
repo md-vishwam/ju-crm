@@ -68,7 +68,7 @@ const ADMIN = "test-admin@example.invalid";
 const STAFF = "test-staff@example.invalid";
 const TEST_EMAIL = /@example\.invalid$/;
 // Phone numbers set aside for tests and drama: they belong to nobody.
-const TEST_PHONES = ["61491570006", "61491570156", "61491570157", "61491570158", "61491570159", "61491570110"];
+const TEST_PHONES = ["61491570006", "61491570156", "61491570157", "61491570158", "61491570159", "61491570110", "61491570313"];
 const RESTORE_DB = "jucrm_restore_test";
 const BACKUP_FILE = path.join(tmpdir(), "ju-crm-flow-test.json.gz");
 const STATE_FILE = path.resolve(".data/flow-test-state.json");
@@ -1168,12 +1168,12 @@ const PHASES = {
     await wait();
     const again = await visitor.get("/plan-a-trip");
     await wait();
-    await visitor.post(again, 'name="stamp"', { ...fields, name: "Someone Else", phone: "0491 570 110", destinations: "Bali (test)" }, "Send");
+    await visitor.post(again, 'name="stamp"', { ...fields, name: "Someone Else", phone: "0491 570 313", destinations: "Bali (test)" }, "Send");
     const after = await find();
     const second = after.list[1];
     check(
       "the same email again is added to that customer without changing their details, and staff are told what differed",
-      after.list.length === 2 && after.c.name === "Test Web Example" && !after.c.phone && second?.notes?.startsWith("From the website form. Linked to this customer by their email. On the form they gave: name \"Someone Else\", phone +61 491 570 110. Their details on file were not changed."),
+      after.list.length === 2 && after.c.name === "Test Web Example" && !after.c.phone && second?.notes?.startsWith("From the website form. Linked to this customer by their email. On the form they gave: name \"Someone Else\", phone +61 491 570 313. Their details on file were not changed."),
       second?.notes,
     );
 
