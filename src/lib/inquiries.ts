@@ -70,14 +70,21 @@ async function nextNo(): Promise<string> {
   return `INQ-${1000 + r!.seq}`;
 }
 
-async function log(user: Session, i: Pick<InquiryDoc, "_id" | "customerId">, kind: ActivityDoc["kind"], text: string, at = new Date()) {
+async function log(user: Actor, i: Pick<InquiryDoc, "_id" | "customerId">, kind: ActivityDoc["kind"], text: string, at = new Date()) {
   const { activity } = await collections();
   await activity.insertOne({ _id: newId(), inquiryId: i._id, customerId: i.customerId, at, by: user.uid, byName: user.name, kind, text });
 }
 
 const followUpLine = (on: string | undefined, note: string | undefined) => (on ? `Next follow-up: ${formatDay(on)}.${note ? ` ${note}` : ""}` : "Follow-up date cleared.");
 
-export async function createInquiry(user: Session, customerId: string, input: InquiryInput, followUp: FollowUpInput, today: string): Promise<string> {
+/** Who did something: a signed-in person, or the website form. */
+export type Actor = Pick<Session, "uid" | "name">;
+
+/**
+ * Adds an inquiry. Whoever adds it looks after it, unless `owner` says otherwise
+ * (the website form passes the person chosen in Settings, or null for nobody).
+ */
+export async function createInquiry(user: Actor, customerId: string, input: InquiryInput, followUp: FollowUpInput, today: string, owner?: string | null): Promise<string> {
   const { inquiries, customers } = await collections();
   const customer = await customers.findOne({ _id: customerId }, { projection: { travellers: 1 } });
   if (!customer) throw new CrmError("Customer not found.");
@@ -93,7 +100,7 @@ export async function createInquiry(user: Session, customerId: string, input: In
     stageSince: now,
     ...(followUp.on ? { followUpOn: followUp.on, followUpNote: followUp.note } : {}),
     // Whoever adds it looks after it, until it is handed over.
-    ownerId: user.uid,
+    ownerId: owner === undefined ? user.uid : (owner ?? undefined),
     createdAt: now,
     createdBy: user.uid,
     updatedAt: now,

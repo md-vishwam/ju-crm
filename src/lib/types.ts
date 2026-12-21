@@ -59,6 +59,8 @@ export interface SettingsDoc {
   alertEmails?: string[];
   /** The usual markup on a quote, as a percentage. Each new quote starts with it and can change it. */
   markupPct?: number;
+  /** Who looks after inquiries from the website form. Absent: nobody, so they show on everyone's Follow-ups. */
+  websiteOwnerId?: string;
   updatedAt?: Date;
   updatedBy?: string;
 }

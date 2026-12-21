@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x team1 team2 team3 e f g, then z (y by itself, see its note)
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x team1 team2 team3 web e f g, then z (y by itself, see its note)
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -1133,6 +1133,67 @@ const PHASES = {
     check("the customer page says who looks after them", page.text.includes("Looked after by Test Admin."), page.text.slice(0, 300));
   },
 
+  // ------------------------------------------------------------ the website form (/plan-a-trip)
+  async web() {
+    const { admin, today, section } = await crm();
+    const me = await person(ADMIN);
+    const wait = () => new Promise((r) => setTimeout(r, 3300));
+    const set = await admin.submit("/admin/settings", 'name="websiteOwnerId"', { websiteOwnerId: me._id, alertEmails: ALERT_TO, markupPct: "12" }, "Save settings");
+    check("Settings can choose who looks after website inquiries", (await col("settings").findOne({ _id: "settings" }))?.websiteOwnerId === me._id && set.text.includes("who looks after website inquiries"), set.text.slice(0, 200));
+
+    const visitor = new Browser("visitor");
+    const form = await visitor.get("/plan-a-trip");
+    check("the form opens with no sign-in", form.path === "/plan-a-trip" && form.text.includes("Plan a trip") && form.html.includes('name="stamp"') && form.html.includes('name="website"'), form.text.slice(0, 200));
+    const fields = { name: "Test Web Example", phone: "", email: "Test-Web@Example.invalid", kind: "custom", tripType: "pilgrimage", destinations: "Char Dham (test)", datesNote: "May, about 12 days", adults: "3", children: "1", departureCity: "Sydney", flights: "yes", budgetAmount: "12000", budgetPer: "total", message: "Parents are in their 70s." };
+    const find = async () => {
+      const c = await col("customers").findOne({ email: "test-web@example.invalid" });
+      return { c, list: c ? await col("inquiries").find({ customerId: c._id }).sort({ createdAt: 1 }).toArray() : [] };
+    };
+    await visitor.post(form, 'name="stamp"', fields, "Send");
+    check("a form sent the moment it was shown, as robots do, keeps nothing", (await find()).list.length === 0);
+    await wait();
+    const sent = await visitor.post(form, 'name="stamp"', fields, "Send");
+    const { c, list } = await find();
+    const i = list[0];
+    const created = i ? await col("activity").findOne({ inquiryId: i._id, kind: "created" }) : null;
+    check(
+      "a real one makes the customer and the inquiry, from the website, looked after by the person in Settings, due today",
+      sent.path.startsWith("/plan-a-trip/thanks") && sent.text.includes("Thank you") && sent.text.includes(`Your reference is ${i?.inquiryNo}`) && c?.name === "Test Web Example" && i?.source === "website" && i.tripType === "pilgrimage" && i.kind === "custom" && i.adults === 3 && i.children === 1 && i.flights === "yes" && i.ownerId === me._id && i.followUpOn === today && i.stage === "new" && i.message === "Parents are in their 70s." && i.notes === "From the website form. New customer." && created?.byName === "Website form",
+      `${sent.path} ${JSON.stringify(i ?? {}).slice(0, 300)}`,
+    );
+    const home = await admin.get("/");
+    check("it is on their Follow-ups, due today", section(home, "Due today").includes("Char Dham (test)"), section(home, "Due today").slice(0, 200));
+
+    // The same email again, with another name and a phone: linked to them, their details left as they are.
+    await wait();
+    const again = await visitor.get("/plan-a-trip");
+    await wait();
+    await visitor.post(again, 'name="stamp"', { ...fields, name: "Someone Else", phone: "0491 570 110", destinations: "Bali (test)" }, "Send");
+    const after = await find();
+    const second = after.list[1];
+    check(
+      "the same email again is added to that customer without changing their details, and staff are told what differed",
+      after.list.length === 2 && after.c.name === "Test Web Example" && !after.c.phone && second?.notes?.startsWith("From the website form. Linked to this customer by their email. On the form they gave: name \"Someone Else\", phone +61 491 570 110. Their details on file were not changed."),
+      second?.notes,
+    );
+
+    // The hidden box robots fill: thanked, nothing kept.
+    await wait();
+    const trap = await visitor.get("/plan-a-trip");
+    await wait();
+    const trapped = await visitor.post(trap, 'name="stamp"', { ...fields, website: "http://spam.example", destinations: "Spam (test)" }, "Send");
+    check("a robot that fills the hidden box is thanked and nothing is kept", trapped.path === "/plan-a-trip/thanks" && (await find()).list.length === 2, trapped.path);
+
+    // Too many from one place in an hour: nothing more is kept.
+    await col("rate_limits").updateMany({ _id: /^website-ip:/ }, { $set: { count: 5 } });
+    await wait();
+    const many = await visitor.get("/plan-a-trip");
+    await wait();
+    await visitor.post(many, 'name="stamp"', { ...fields, destinations: "Too many (test)" }, "Send");
+    check("after 5 in an hour from one place, no more are kept", (await find()).list.length === 2);
+    await col("rate_limits").deleteMany({ _id: /^website-(ip|all):/ });
+  },
+
   // ------------------------------------------------------------ change password
   async e() {
     const admin = new Browser("admin");
@@ -1239,6 +1300,8 @@ const PHASES = {
     if (existsSync(BACKUP_FILE)) rmSync(BACKUP_FILE);
     // Settings go back to how the seed leaves them.
     // The usual markup goes back to what it was before the run (the run sets its own).
+    await col("rate_limits").deleteMany({ _id: /^website-(ip:(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1|unknown)|all:all)$/ });
+    await col("settings").updateOne({ _id: "settings" }, { $unset: { websiteOwnerId: "" } });
     const markup = state.markupBefore;
     await col("settings").updateOne({ _id: "settings" }, markup === undefined ? { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } } : markup === null ? { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "", markupPct: "" } } : { $set: { alertEmails: [ALERT_TO], markupPct: markup }, $unset: { updatedBy: "" } });
     console.log("removed:", JSON.stringify(removed));
@@ -1278,7 +1341,7 @@ const PHASES = {
 // "all" leaves out y, which needs the app started with a made-up email key.
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES).filter((p) => p !== "y") : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y team1 team2 team3 e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y team1 team2 team3 web e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;

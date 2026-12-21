@@ -4,11 +4,12 @@ import { Notes, one, sydney } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { collections } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
+import { listTeam } from "@/lib/team";
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser("admin");
   const sp = await searchParams;
-  const s = await getSettings();
+  const [s, team] = await Promise.all([getSettings(), listTeam()]);
   const by = s.updatedBy ? await (await collections()).users.findOne({ _id: s.updatedBy }, { projection: { name: 1 } }) : null;
 
   return (
@@ -57,6 +58,26 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <label className="flex flex-col gap-1 text-xs text-muted">
           Markup, as a percentage
           <input className="field max-w-40" name="markupPct" inputMode="decimal" defaultValue={s.markupPct ?? ""} placeholder="12" autoComplete="off" />
+        </label>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+        <div>
+          <h2 className="font-display text-xl text-navy">Website inquiries</h2>
+          <p className="mt-1 text-sm text-muted">
+            Inquiries from the form at <Link href="/plan-a-trip" className="text-navy underline">/plan-a-trip</Link> are looked after by this person, who can hand them over. With nobody chosen they show on everyone&apos;s Follow-ups.
+          </p>
+        </div>
+        <label className="flex flex-col gap-1 text-xs text-muted">
+          Looked after by
+          <select className="field max-w-sm" name="websiteOwnerId" defaultValue={team.some((m) => m._id === s.websiteOwnerId) ? s.websiteOwnerId : ""}>
+            <option value="">Nobody: show on everyone&apos;s Follow-ups</option>
+            {team.map((m) => (
+              <option key={m._id} value={m._id}>
+                {m.status === "invited" ? `${m.name} (not signed in yet)` : m.name}
+              </option>
+            ))}
+          </select>
         </label>
       </section>
 

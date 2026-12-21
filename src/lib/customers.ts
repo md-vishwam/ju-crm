@@ -52,7 +52,7 @@ export async function findByContact(c: Contact, exceptId?: string): Promise<Cust
   return customers.find({ $or: or, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).sort({ createdAt: 1 }).limit(5).toArray();
 }
 
-export async function createCustomer(user: Session, input: CustomerInput): Promise<string> {
+export async function createCustomer(user: Pick<Session, "uid">, input: CustomerInput): Promise<string> {
   const { customers } = await collections();
   const now = new Date();
   const doc: CustomerDoc = { _id: newId(), name: input.name, ...contactOf(input), suburb: input.suburb, notes: input.notes, travellers: [], createdAt: now, createdBy: user.uid, updatedAt: now };
