@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x team1 team2 team3 web e f g, then z (y by itself, see its note)
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x team1 team2 team3 web past e f g, then z (y by itself, see its note)
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -1194,6 +1194,41 @@ const PHASES = {
     await col("rate_limits").deleteMany({ _id: /^website-(ip|all):/ });
   },
 
+  // ------------------------------------------------------------ past customers: trips that already happened
+  async past() {
+    const { admin, plus, today } = await crm();
+    const me = await person(ADMIN);
+    const list = await admin.get("/customers");
+    check("Customers offers to add a past customer", list.text.includes("+ Add a past customer"), list.text.slice(0, 200));
+    const supplier = await col("suppliers").findOne({ name: /\(test\)$/, active: true });
+    const trip = { name: "Test Past Example", phone: "", email: "test-past@example.invalid", destinations: "Rajasthan (past test)", dateFrom: plus(-200), dateTo: plus(-188), tripType: "holiday", adults: "2", children: "1", source: "referral", referredBy: "Asha (test)", paidAud: "8,400", supplierId: supplier?._id ?? "", notes: "Loved the palace hotels.", contactOn: plus(30) };
+    const saved = await admin.submit("/customers/past", 'name="destinations"', trip, "Add past trip");
+    const c = await col("customers").findOne({ email: "test-past@example.invalid" });
+    const i = c ? await col("inquiries").findOne({ customerId: c._id }) : null;
+    const hist = i ? (await col("activity").find({ inquiryId: i._id }).sort({ at: 1 }).toArray()).map((a) => a.text) : [];
+    check(
+      "a past customer is added with their trip, kept as Travelled, with what they paid, the supplier and how they found us",
+      saved.path === `/customers/${c?._id}` && saved.text.includes("Past trip added.") && i?.stage === "travelled" && i.paidAud === 8400 && i.source === "referral" && i.referredBy === "Asha (test)" && i.adults === 2 && i.children === 1 && i.dateTo === plus(-188) && !i.followUpOn && (!supplier || i.supplierName === supplier.name) && hist.some((h) => h.startsWith("Past trip: travelled ") && h.includes("Paid AUD 8,400.")),
+      `${saved.path} ${JSON.stringify(i ?? {}).slice(0, 300)} | ${hist.join(" | ")}`,
+    );
+    const task = c ? await col("tasks").findOne({ customerId: c._id }) : null;
+    check("the day to get in touch again becomes a task for you, on the customer", task?.forId === me._id && task.dueOn === plus(30) && task.status === "open" && task.text.includes("Rajasthan (past test)"), JSON.stringify(task ?? {}));
+    const home = await admin.get("/");
+    const page = await admin.get(`/inquiries/${i?._id}`);
+    const tab = await admin.get("/inquiries?tab=travelled");
+    check("it is not on Follow-ups, shows as Travelled with what they paid, and is listed under Travelled", !home.text.includes("Rajasthan (past test)") && page.text.includes("Travelled") && page.text.includes("Paid in all") && page.text.includes("AUD 8,400") && tab.text.includes("Rajasthan (past test)"), page.text.slice(0, 300));
+    const cust = await admin.get(`/customers/${c?._id}`);
+    check("the customer's page has the trip and offers to add another past trip", cust.text.includes("Rajasthan (past test)") && cust.text.includes("+ Add a past trip"), cust.text.slice(0, 300));
+
+    const count = async () => col("inquiries").countDocuments({ customerId: c._id });
+    await admin.submit(`/customers/past?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (past test)", dateFrom: plus(-3), dateTo: plus(5), adults: "2", children: "0", source: "referral", tripType: "holiday" }, "Add past trip");
+    check("a trip that has not finished yet is refused (nothing saved)", (await count()) === 1);
+    await admin.submit("/customers/past", 'name="destinations"', { ...trip, name: "Test Past Again", destinations: "Kerala (past test)", contactOn: "" }, "Add past trip");
+    check("the same email again is caught before anything is saved", (await count()) === 1 && !(await col("customers").findOne({ name: "Test Past Again" })));
+    const added = await admin.submit("/customers/past", 'name="destinations"', { ...trip, name: "Test Past Again", destinations: "Kerala (past test)", contactOn: "", dupChoice: `use:${c._id}` }, "Add past trip");
+    check("choosing the customer on file adds the trip to them", (await count()) === 2 && added.path === `/customers/${c._id}` && !(await col("customers").findOne({ name: "Test Past Again" })), added.path);
+  },
+
   // ------------------------------------------------------------ change password
   async e() {
     const admin = new Browser("admin");
@@ -1341,7 +1376,7 @@ const PHASES = {
 // "all" leaves out y, which needs the app started with a made-up email key.
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES).filter((p) => p !== "y") : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y team1 team2 team3 web e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y team1 team2 team3 web past e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;

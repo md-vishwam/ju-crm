@@ -98,7 +98,7 @@ export interface CustomerDoc {
 
 // ---------------------------------------------------------------- inquiries
 
-export type InquiryStage = "new" | "packages_sent" | "with_supplier" | "with_customer" | "itinerary_agreed" | "quote_requested" | "quote_sent" | "approved" | "lost";
+export type InquiryStage = "new" | "packages_sent" | "with_supplier" | "with_customer" | "itinerary_agreed" | "quote_requested" | "quote_sent" | "approved" | "travelled" | "lost";
 export type InquirySource = "whatsapp" | "website" | "phone" | "referral" | "other";
 /** What the customer is after, which decides how much of the flow is needed. */
 export type InquiryKind = "ideas" | "custom" | "group" | "single";
@@ -135,6 +135,11 @@ export interface InquiryDoc {
   /** When it entered this stage: "days waiting" counts from here. */
   stageSince: Date;
   lost?: { reason: LostReason; note?: string };
+  /** A trip that has happened: what the customer paid in all, in AUD, and the supplier used. */
+  paidAud?: number;
+  supplierId?: string;
+  /** The supplier's name when it was recorded, so it still reads right if the supplier is renamed. */
+  supplierName?: string;
   /** The day to follow up, YYYY-MM-DD in Sydney. */
   followUpOn?: string;
   followUpNote?: string;

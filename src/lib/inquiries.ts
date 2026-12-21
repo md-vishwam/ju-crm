@@ -148,7 +148,7 @@ export async function setStage(user: Session, id: string, stage: InquiryStage, l
   const text =
     stage === "lost"
       ? `Marked as lost: ${LOST[lost!.reason]}.${lost!.note ? ` ${lost!.note}` : ""}`
-      : before.stage === "lost" || before.stage === "approved"
+      : !isOpen(before.stage) && isOpen(stage)
         ? `Reopened: ${STAGE[before.stage].label} → ${STAGE[stage].label}.`
         : `Stage: ${STAGE[before.stage].label} → ${STAGE[stage].label}.`;
   await log(user, before, "stage", text, now);
@@ -226,6 +226,7 @@ async function withCustomers(docs: InquiryDoc[]): Promise<InquiryRow[]> {
 export const TABS = [
   { key: "open", label: "Open", stages: OPEN_STAGES },
   { key: "approved", label: "Approved", stages: ["approved"] as InquiryStage[] },
+  { key: "travelled", label: "Travelled", stages: ["travelled"] as InquiryStage[] },
   { key: "lost", label: "Lost", stages: ["lost"] as InquiryStage[] },
   { key: "all", label: "All", stages: STAGES },
 ] as const;

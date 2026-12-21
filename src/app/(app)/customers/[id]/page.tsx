@@ -36,9 +36,14 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         </Link>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-3xl text-navy">{c.name}</h1>
-          <Link href={`/inquiries/new?customer=${c._id}`} className="btn ml-auto">
-            + Add an inquiry
-          </Link>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Link href={`/customers/past?customer=${c._id}`} className="btn-line">
+              + Add a past trip
+            </Link>
+            <Link href={`/inquiries/new?customer=${c._id}`} className="btn">
+              + Add an inquiry
+            </Link>
+          </div>
         </div>
         <p className="text-sm text-muted">
           Customer since {sydney(c.createdAt, false)}

@@ -17,6 +17,7 @@ import {
   budgetText, datesText, daysInStage, daysText, FLIGHTS, followUpBucket, followUpText, formatDay, isOpen, KIND, LOST, nights, partyText, SOURCE, STAGE, STAGES, sydneyDay, TRIP_TYPE,
 } from "@/lib/inquiry-rules";
 import { nightsText, sortForInquiry } from "@/lib/package-rules";
+import { money } from "@/lib/quote-rules";
 import { listPackages } from "@/lib/packages";
 import { waitingOn } from "@/lib/round-rules";
 import { loadRounds } from "@/lib/rounds";
@@ -98,6 +99,8 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
     ["Flights needed", FLIGHTS[i.flights]],
     ["Kind of trip", TRIP_TYPE[i.tripType]],
     ["What they want", KIND[i.kind]],
+    ...(i.paidAud !== undefined ? ([["Paid in all", money(i.paidAud, "AUD")]] as [string, string][]) : []),
+    ...(i.supplierName ? ([["Supplier used", i.supplierName]] as [string, string][]) : []),
     ["Came in by", `${SOURCE[i.source]}${i.referredBy ? ` (${i.referredBy})` : ""}`],
   ];
 

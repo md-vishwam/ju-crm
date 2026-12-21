@@ -3,7 +3,7 @@
  */
 import type { InquiryDoc, InquiryKind, InquirySource, InquiryStage, LostReason, Traveller, TripType } from "./types";
 
-export const STAGES: InquiryStage[] = ["new", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "approved", "lost"];
+export const STAGES: InquiryStage[] = ["new", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "approved", "travelled", "lost"];
 
 export const STAGE: Record<InquiryStage, { label: string; className: string; hint: string }> = {
   new: { label: "New", className: "bg-sky-100 text-sky-900", hint: "Just in. Nothing sent yet." },
@@ -14,10 +14,11 @@ export const STAGE: Record<InquiryStage, { label: string; className: string; hin
   quote_requested: { label: "Quote requested", className: "bg-amber-100 text-amber-900", hint: "A supplier is pricing the itinerary." },
   quote_sent: { label: "Quote sent", className: "bg-violet-100 text-violet-900", hint: "The customer has the price." },
   approved: { label: "Approved", className: "bg-emerald-100 text-emerald-900", hint: "The customer said yes." },
+  travelled: { label: "Travelled", className: "bg-lime-100 text-lime-900", hint: "The trip has happened." },
   lost: { label: "Lost", className: "bg-slate-200 text-slate-700", hint: "Not going ahead." },
 };
 
-export const isOpen = (stage: InquiryStage) => stage !== "approved" && stage !== "lost";
+export const isOpen = (stage: InquiryStage) => stage !== "approved" && stage !== "travelled" && stage !== "lost";
 export const OPEN_STAGES = STAGES.filter(isOpen);
 
 /** Whose move it is at each open stage. */
@@ -30,6 +31,7 @@ export const WAITING_ON: Record<InquiryStage, "us" | "supplier" | "customer" | n
   quote_requested: "supplier",
   quote_sent: "customer",
   approved: null,
+  travelled: null,
   lost: null,
 };
 

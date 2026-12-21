@@ -14,11 +14,16 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl text-navy">Customers</h1>
-          <p className="mt-1 text-sm text-muted">Everyone who has inquired. A customer is added with their first inquiry.</p>
+          <p className="mt-1 text-sm text-muted">Everyone who has inquired or travelled with us. A customer is added with their first inquiry, or as a past customer.</p>
         </div>
-        <Link href="/inquiries/new" className="btn">
-          + Add an inquiry
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/customers/past" className="btn-line">
+            + Add a past customer
+          </Link>
+          <Link href="/inquiries/new" className="btn">
+            + Add an inquiry
+          </Link>
+        </div>
       </div>
 
       <form className="flex flex-wrap items-center gap-2" action="/customers">

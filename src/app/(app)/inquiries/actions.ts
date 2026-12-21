@@ -129,7 +129,7 @@ async function run(f: FormData, fn: (inquiryId: string) => Promise<string>, at =
 export async function setStageAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (inquiryId) => {
-    const stage = z.enum(["new", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "approved"]).parse(str(f, "stage"));
+    const stage = z.enum(["new", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "approved", "travelled"]).parse(str(f, "stage"));
     await setStage(user, inquiryId, stage);
     return "Stage changed.";
   });
