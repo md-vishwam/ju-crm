@@ -946,7 +946,7 @@ const PHASES = {
       v1?.status === "sent" && !!v1.linkSalt && !!link && link.startsWith(`/c/${v1._id}/`) && first.text.includes("The customer's private link") && /It works until \d{1,2} \w+ \d{4}, or until they answer\./.test(first.text) && !JSON.stringify(v1).includes(link.split("/")[3]),
       `${link} ${first.text.slice(0, 200)}`,
     );
-    check("with no email key here, the page says the CRM can't send it and offers no email form", process.env.RESEND_API_KEY ? true : first.text.includes("Email is not set up on this site yet") && !first.html.includes('name="to"'));
+    check("with no email key here, the page says the CRM can't send it and offers no email form", process.env.RESEND_API_KEY ? true : first.text.includes("Email is not set up on this site yet") && !first.html.includes('type="email" name="to"'));
 
     const visitor = new Browser("visitor");
     const page = await visitor.get(link);
@@ -1047,9 +1047,9 @@ const PHASES = {
     const iPage = `/inquiries/${first._id}`;
     const draft = await admin.submit(iPage, 'name="fromRequestId"', { title: "Bhutan, 7 nights", note: "First draft." });
     check("with email set up, a version not yet sent offers to email it, with the customer's address filled in", /name="to"[^>]*value="test-email@example.invalid"/.test(draft.html) && draft.text.includes("Email it and mark as sent today"), draft.text.slice(0, 200));
-    const typo = await admin.submit(iPage, 'name="to"', { to: "not-an-address", message: "" }, "Email it and mark as sent today");
+    const typo = await admin.submit(iPage, 'type="email" name="to"', { to: "not-an-address", message: "" }, "Email it and mark as sent today");
     check("an address that is not an email address is refused", typo.text.includes("That is not an email address.") && (await col("versions").findOne({ inquiryId: first._id })).status === "draft", typo.text.slice(0, 200));
-    const refused = await admin.submit(iPage, 'name="to"', { to: "test-email@example.invalid", message: "Here it is." }, "Email it and mark as sent today");
+    const refused = await admin.submit(iPage, 'type="email" name="to"', { to: "test-email@example.invalid", message: "Here it is." }, "Email it and mark as sent today");
     const v = await col("versions").findOne({ inquiryId: first._id });
     const mail = await col("outbox").find({ kind: "customer_link" }).sort({ createdAt: -1 }).limit(1).next();
     check(
