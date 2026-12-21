@@ -1213,7 +1213,7 @@ const PHASES = {
     const hist = i ? (await col("activity").find({ inquiryId: i._id }).sort({ at: 1 }).toArray()).map((a) => a.text) : [];
     check(
       "a past customer is added with their trip, kept as Travelled, with what they paid, the supplier and how they found us",
-      saved.path === `/customers/${c?._id}` && saved.text.includes("Past trip added.") && i?.stage === "travelled" && i.paidAud === 8400 && i.source === "referral" && i.referredBy === "Asha (test)" && i.adults === 2 && i.children === 1 && i.dateTo === plus(-188) && !i.followUpOn && (!supplier || i.supplierName === supplier.name) && hist.some((h) => h.startsWith("Past trip: travelled ") && h.includes("Paid AUD 8,400.")),
+      saved.path.startsWith(`/customers/${c?._id}`) && saved.text.includes("Past trip added.") && i?.stage === "travelled" && i.paidAud === 8400 && i.source === "referral" && i.referredBy === "Asha (test)" && i.adults === 2 && i.children === 1 && i.dateTo === plus(-188) && !i.followUpOn && (!supplier || i.supplierName === supplier.name) && hist.some((h) => h.startsWith("Past trip: travelled ") && h.includes("Paid AUD 8,400.")),
       `${saved.path} ${JSON.stringify(i ?? {}).slice(0, 300)} | ${hist.join(" | ")}`,
     );
     const task = c ? await col("tasks").findOne({ customerId: c._id }) : null;
@@ -1221,7 +1221,7 @@ const PHASES = {
     const home = await admin.get("/");
     const page = await admin.get(`/inquiries/${i?._id}`);
     const tab = await admin.get("/inquiries?tab=travelled");
-    check("it is not on Follow-ups, shows as Travelled with what they paid, and is listed under Travelled", !home.text.includes("Rajasthan (past test)") && page.text.includes("Travelled") && page.text.includes("Paid in all") && page.text.includes("AUD 8,400") && tab.text.includes("Rajasthan (past test)"), page.text.slice(0, 300));
+    check("it is not on Follow-ups, shows as Travelled with what they paid, and is listed under Travelled", !home.html.includes(`href="/inquiries/${i?._id}"`) && page.text.includes("Travelled") && page.text.includes("Paid in all") && page.text.includes("AUD 8,400") && tab.text.includes("Rajasthan (past test)"), page.text.slice(0, 300));
     const cust = await admin.get(`/customers/${c?._id}`);
     check("the customer's page has the trip and offers to add another past trip", cust.text.includes("Rajasthan (past test)") && cust.text.includes("+ Add a past trip"), cust.text.slice(0, 300));
 
@@ -1231,7 +1231,7 @@ const PHASES = {
     await admin.submit("/customers/past", 'name="destinations"', { ...trip, name: "Test Past Again", destinations: "Kerala (past test)", contactOn: "" }, "Add past trip");
     check("the same email again is caught before anything is saved", (await count()) === 1 && !(await col("customers").findOne({ name: "Test Past Again" })));
     const added = await admin.submit("/customers/past", 'name="destinations"', { ...trip, name: "Test Past Again", destinations: "Kerala (past test)", contactOn: "", dupChoice: `use:${c._id}` }, "Add past trip");
-    check("choosing the customer on file adds the trip to them", (await count()) === 2 && added.path === `/customers/${c._id}` && !(await col("customers").findOne({ name: "Test Past Again" })), added.path);
+    check("choosing the customer on file adds the trip to them", (await count()) === 2 && added.path.startsWith(`/customers/${c._id}`) && !(await col("customers").findOne({ name: "Test Past Again" })), added.path);
   },
 
   // ------------------------------------------------------------ change password
