@@ -1086,7 +1086,9 @@ const PHASES = {
   },
 
   async team2() {
-    const { admin, staff, other, plus, iPage, tasks, activity } = await teamwork();
+    const { admin, staff, other, plus, section, customer, iPage, tasks, activity } = await teamwork();
+    // A run cut short leaves its tasks behind: start again from none.
+    await col("tasks").deleteMany({ $or: [{ customerId: customer._id }, { text: "Renew the Travel Dilse rate sheet (test)" }] });
     const past = await admin.submit(iPage, "Ask Travel Dilse for the Munnar", { text: "Chase the hotel", forId: other._id, dueOn: plus(-1) }, "Add task");
     check("a task due in the past is refused", past.text.includes("The due day is in the past.") && (await tasks()).length === 0, past.text.slice(0, 200));
     const set = await admin.submit(iPage, "Ask Travel Dilse for the Munnar", { text: "Ask Soul 2 Soul for May prices", forId: other._id, dueOn: plus(1) }, "Add task");
@@ -1110,7 +1112,7 @@ const PHASES = {
   },
 
   async team3() {
-    const { admin, staff, me, other, iPage, tPage, inq, tasks, activity } = await teamwork();
+    const { admin, staff, me, other, section, iPage, tPage, inq, tasks, activity } = await teamwork();
     const wrote = await admin.submit(iPage, 'aria-label="Note"', { text: "They called while you were out: prefer trains to flights.", forId: other._id }, "Add note");
     const note = (await activity()).at(-1);
     check("a note can be addressed to someone, and the history says it is not seen yet", note.kind === "note" && note.forId === other._id && !note.seenAt && wrote.text.includes("Note added for Test Staff.") && wrote.text.includes("For Test Staff, not seen yet"), wrote.text.slice(0, 200));
