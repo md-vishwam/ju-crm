@@ -261,8 +261,9 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
                       {h.forId && (
                         <>
                           {" · "}
-                          <span className={h.forId === user.uid && !h.seenAt ? "font-semibold text-navy" : ""}>For {h.forId === user.uid ? "you" : h.forName}</span>
-                          {h.seenAt ? `, seen ${sydney(h.seenAt)}` : ", not seen yet"}
+                          <span className={h.forId === user.uid && !h.seenAt ? "font-semibold text-navy" : ""}>
+                            {`For ${h.forId === user.uid ? "you" : h.forName}${h.seenAt ? `, seen ${sydney(h.seenAt)}` : ", not seen yet"}`}
+                          </span>
                         </>
                       )}
                     </span>
