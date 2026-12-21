@@ -56,7 +56,7 @@ Shorter paths:
 
 ### Stage 1: inquiry to approved quote (building now)
 
-Built so far: 1 (except the website form), 2, 3, 4, 5, 6 and 7, plus the supplier list. Next: the website form, then the go-live list.
+Built so far: all of stage 1 (1 to 7), plus the supplier list. Next: the go-live list, then stage 2.
 
 1. **Customers and inquiries.** Travellers with ages. Source (WhatsApp, website, phone, referral), trip type (family visit, wedding, pilgrimage, holiday), destinations (any), tentative dates, departure city, flights needed, budget, next follow-up date, activity log. A warning when the same phone or email inquires again. Inquiries come in by a quick add (for WhatsApp messages) and a form for the website.
 2. **Packages.** Pathik's library by destination, no prices. Upload an existing file or type day by day.
@@ -132,7 +132,16 @@ How the team works (built 21 Dec 2026):
 - **Follow-ups shows your own work first:** your inquiries, anything nobody looks after, your tasks, notes for you, and tasks you gave others. "Everyone's" shows the whole team, saying who looks after what. The Inquiries list can be filtered by who looks after them.
 - **No emails for any of this** (Maulik's choice): it all shows on Follow-ups. A customer's answer on their link is emailed to the person looking after the inquiry (everyone, if nobody is).
 - **New people** (Apurva) are added under Admin › People. Staff can do all the customer work; only admins see People, Emails, Backups and Settings. Someone invited can be given work before they first sign in.
-- **Website inquiries** will go to one person chosen in Settings (built with the website form).
+- **Website inquiries** go to one person chosen in Settings (Maulik for now, his choice, so he sees how it goes).
+
+How the website form works (built 21 Dec 2026):
+
+- **Its own page,** crm.journeysunlimited.au/plan-a-trip, with no sign-in. The website gets a button that links to it.
+- **It asks for** name, a phone or an email (one is enough), where, what they are looking for (ideas, a planned trip, a group tour, one hotel or service), the kind of trip, dates or roughly when, adults and children, flying from, flights, an optional budget, and anything else.
+- **Each one becomes an inquiry** from the Website, with a follow-up today ("Reply within a day"), looked after by the person in Settings (with nobody chosen, it shows on everyone's Follow-ups). The visitor sees a thank-you page with the inquiry's reference.
+- **A phone or email already on file** links the inquiry to that customer (one with both comes first). The customer's details are never changed from the public form: anything that differs is written in the inquiry's notes for staff to check, and staff are told if several customers matched.
+- **Robots are turned away:** a hidden box people never see (filled in: thanked, nothing kept), a signed stamp of when the form was shown (sent within 3 seconds: asked to check and send again), at most 5 from one place an hour and 60 in all an hour (then a problem alert).
+- **No email** goes to staff or the visitor (Maulik's choice for team notices). It shows on Follow-ups.
 
 What Pathik's sample files showed (19 Dec 2026; kept in `docs/` on Maulik's Mac, never in the repo):
 
@@ -187,7 +196,8 @@ Maulik asked (19 Dec 2026) for these to wait until every stage 1 feature is buil
 4. **The address** crm.journeysunlimited.au: add it to the Vercel project, then the CNAME in GoDaddy.
 5. **The first people:** Pathik and Maulik as admins (`SEED_STAFF`, then `npm run db:seed`). Each chooses a password from an emailed link.
 6. **Check on the live site:** sign in with a real emailed code, send a test alert, press "Back up now" and download it, confirm operations@ is a mailbox Pathik reads.
-7. **Tidy:** remove `MONGODB_USERNAME` and `MONGODB_PASSWORD` from `crm.env.local` (nothing reads them).
+7. **Website inquiries:** in Settings, choose Maulik under "Website inquiries", then add a "Plan a trip" button on journeysunlimited.au that links to crm.journeysunlimited.au/plan-a-trip.
+8. **Tidy:** remove `MONGODB_USERNAME` and `MONGODB_PASSWORD` from `crm.env.local` (nothing reads them).
 
 Open questions:
 

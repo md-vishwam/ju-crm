@@ -73,7 +73,7 @@ RESEND_API_KEY=re_made_up npm run test:flow -- y
 | Suppliers (`/suppliers`) | Done: name, country, places covered, contact, phone, email, the currency they quote in, notes. "No longer used" hides a supplier from pick lists. |
 | The customer link (`/c/…`) | Done: every sent version has a private link, with no login, that shows the Journeys Unlimited file and a quote's prices (never the supplier's figures). The customer accepts or asks for changes there; staff are emailed. "Email it" sends the link from the CRM once email is set up. The link is worked out from `SESSION_SECRET` and is not stored (`src/lib/customer-link.ts`, `src/lib/link-token.ts`, `src/lib/link-rules.ts`). Changing `SESSION_SECRET` ends every link already sent. |
 | Team | Done: one person looks after each inquiry (whoever adds it), handing over one inquiry or a whole customer with a note, tasks for anyone (on an inquiry, a customer or on their own), notes addressed to one person until they press Seen. Follow-ups shows your own work with a switch to everyone's. No emails (`src/lib/team.ts`, `src/lib/team-rules.ts`). |
-| The website form | Not started. See `SPEC.md`. |
+| The website form (`/plan-a-trip`) | Done: a public form that keeps each inquiry, due today, for the person chosen in Settings. Never changes a customer on file. Turned away for robots: a hidden box, a signed stamp (`SESSION_SECRET`), and limits per place and per hour (`src/lib/website-form.ts`). |
 
 ## Restore a backup
 
