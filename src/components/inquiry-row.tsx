@@ -6,7 +6,7 @@ import type { InquiryRow } from "@/lib/inquiries";
 const FOLLOW_UP_STYLE = { overdue: "text-red-800 font-semibold", today: "text-amber-800 font-semibold", later: "text-muted", none: "text-muted" } as const;
 
 /** One inquiry as a line in a list: who, where, what stage, and what happens next. */
-export function InquiryLine({ row, today, now, showCustomer = true }: { row: InquiryRow; today: string; now: Date; showCustomer?: boolean }) {
+export function InquiryLine({ row, today, now, showCustomer = true, owner }: { row: InquiryRow; today: string; now: Date; showCustomer?: boolean; owner?: string }) {
   const i = row.doc;
   const stage = STAGE[i.stage];
   const bucket = followUpBucket(i.followUpOn, today);
@@ -18,6 +18,7 @@ export function InquiryLine({ row, today, now, showCustomer = true }: { row: Inq
       <span className="min-w-48 flex-1">
         <span className="font-semibold text-navy">{i.destinations}</span>
         {showCustomer && <span className="text-muted"> · {row.customer?.name ?? "Customer missing"}</span>}
+        {owner && <span className={`block text-xs ${owner === "Nobody yet" ? "font-semibold text-amber-800" : "text-muted"}`}>Looked after by {owner === "Nobody yet" ? "nobody yet" : owner}</span>}
         {i.followUpNote && isOpen(i.stage) && <span className="block text-xs text-muted">{i.followUpNote}</span>}
       </span>
       {isOpen(i.stage) && (

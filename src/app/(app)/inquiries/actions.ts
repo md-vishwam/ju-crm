@@ -5,11 +5,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } from "@/lib/customers";
-import { addNote, createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
+import { createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
 import { readPrices, type RawOption } from "@/lib/quote-rules";
 import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, emailVersion, EmailVersionInput, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
 import { versionName } from "@/lib/round-rules";
+import { addNote, addTask, completeTask, handOver, HandoverInput, markNoteSeen, TaskInput } from "@/lib/team";
 import { uploaded } from "@/lib/uploads";
 
 export interface InquiryFormState {
@@ -156,9 +157,43 @@ export async function followUpAction(f: FormData) {
 export async function addNoteAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (inquiryId) => {
-    await addNote(user, inquiryId, str(f, "text"));
-    return "Note added.";
-  });
+    const forId = str(f, "forId");
+    const who = await addNote(user, inquiryId, str(f, "text"), /^[0-9a-f]{24}$/.test(forId) ? forId : undefined);
+    return who ? `Note added for ${who}. It shows on their Follow-ups until they mark it seen.` : "Note added.";
+  }, "history");
+}
+
+export async function handOverAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    const name = await handOver(user, inquiryId, HandoverInput.parse({ to: str(f, "to"), note: str(f, "note") }));
+    return name === user.name ? "It is yours now." : `Handed over to ${name}. It is on their Follow-ups now.`;
+  }, "team");
+}
+
+export async function addInquiryTaskAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    const input = TaskInput.parse({ text: str(f, "text"), forId: str(f, "forId"), dueOn: str(f, "dueOn"), inquiryId });
+    const name = await addTask(user, input, sydneyDay(new Date()));
+    return name === user.name ? "Task added for you." : `Task added for ${name}.`;
+  }, "team");
+}
+
+export async function inquiryTaskDoneAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async () => {
+    const t = await completeTask(user, itemId(f, "taskId"));
+    return `Done: ${t.text}`;
+  }, "team");
+}
+
+export async function inquiryNoteSeenAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async () => {
+    await markNoteSeen(user, itemId(f, "noteId"));
+    return "Marked as seen.";
+  }, "history");
 }
 
 export async function packagesSentAction(f: FormData) {

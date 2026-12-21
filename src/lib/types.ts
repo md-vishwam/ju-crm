@@ -145,6 +145,11 @@ export interface InquiryDoc {
    */
   openRequests?: number;
   openVersions?: number;
+  /**
+   * The person looking after it: whoever added it, until it is handed over. Absent means nobody,
+   * and then it shows on everyone's Follow-ups.
+   */
+  ownerId?: string;
   createdAt: Date;
   createdBy: string;
   updatedAt: Date;
@@ -159,8 +164,34 @@ export interface ActivityDoc {
   at: Date;
   by: string;
   byName: string;
-  kind: "created" | "stage" | "follow_up" | "note" | "edited" | "packages" | "supplier" | "version";
+  kind: "created" | "stage" | "follow_up" | "note" | "edited" | "packages" | "supplier" | "version" | "handover" | "task";
   text: string;
+  /** A note addressed to one person. It shows on their Follow-ups until they press Seen. */
+  forId?: string;
+  forName?: string;
+  seenAt?: Date;
+}
+
+/**
+ * Something for one person to do. It can belong to an inquiry, to a customer, or to neither
+ * ("Call Travel Dilse about rates"). It is never deleted: it is open until ticked done.
+ */
+export interface TaskDoc {
+  _id: string;
+  text: string;
+  /** Who is to do it. */
+  forId: string;
+  /** By when, YYYY-MM-DD in Sydney. */
+  dueOn?: string;
+  inquiryId?: string;
+  customerId?: string;
+  status: "open" | "done";
+  createdAt: Date;
+  createdBy: string;
+  createdByName: string;
+  doneAt?: Date;
+  doneBy?: string;
+  doneByName?: string;
 }
 
 // ---------------------------------------------------------------- packages and suppliers

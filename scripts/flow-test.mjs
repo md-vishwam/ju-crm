@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x e f g, then z (y by itself, see its note)
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x team1 team2 team3 e f g, then z (y by itself, see its note)
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -281,6 +281,30 @@ async function linked() {
     // The newest customer link on a staff page, as a path on this site.
     linkOf: (html) => /value="https?:\/\/[^"/]+(\/c\/[0-9a-f]{24}\/[A-Za-z0-9_-]{43})"/.exec(html)?.[1] ?? null,
     lastMail: (kind) => col("outbox").find({ kind }).sort({ createdAt: -1 }).limit(1).next(),
+  };
+}
+
+/** What the team phases share: the test inquiry made by team1, both test people signed in, and ways to look. */
+async function teamwork() {
+  const base = await crm();
+  const staff = new Browser("staff");
+  if ((await staff.get("/")).path !== "/") await signIn(staff, STAFF, state.pw.staff);
+  const me = await person(ADMIN);
+  const other = await person(STAFF);
+  const customer = await col("customers").findOne({ email: "test-team@example.invalid" });
+  const first = customer ? await col("inquiries").findOne({ customerId: customer._id }) : null;
+  return {
+    ...base,
+    staff,
+    me,
+    other,
+    customer,
+    first,
+    iPage: first ? `/inquiries/${first._id}` : null,
+    tPage: customer ? `/customers/${customer._id}` : null,
+    inq: () => col("inquiries").findOne({ _id: first._id }),
+    tasks: () => col("tasks").find({ customerId: customer._id }).sort({ createdAt: 1 }).toArray(),
+    activity: () => col("activity").find({ inquiryId: first._id }).sort({ at: 1 }).toArray(),
   };
 }
 
@@ -1035,6 +1059,76 @@ const PHASES = {
     );
   },
 
+  // ------------------------------------------------------------ the team: who looks after what, handing over, tasks and notes for each other
+  async team1() {
+    const { admin, add, staff, me, other } = await teamwork();
+    const made = await add({ name: "Test Team Example", email: "test-team@example.invalid", destinations: "Uttarakhand (test)" });
+    const { first, iPage, inq, activity } = await teamwork();
+    check("whoever adds an inquiry looks after it, and its page says so", first?.ownerId === me._id && made.text.includes("looked after by you") && made.text.includes("Looked after by") && made.text.includes("Test Admin (you)"), made.text.slice(0, 300));
+    const staffHome = await staff.get("/");
+    const staffAll = await staff.get("/?who=all");
+    check("someone else's inquiry is not on your own Follow-ups, but is on Everyone's, saying who looks after it", !staffHome.text.includes("Uttarakhand (test)") && staffAll.text.includes("Uttarakhand (test)") && staffAll.text.includes("Looked after by Test Admin") && staffHome.html.includes('href="/?who=all"'), staffAll.text.slice(0, 300));
+    const handed = await admin.submit(iPage, "Where things stand", { to: other._id, note: "Wants Kedarnath in May. Waiting on their dates." }, "Hand over");
+    const last = (await activity()).at(-1);
+    check(
+      "handing over gives it to that person, with the note in the history",
+      (await inq()).ownerId === other._id && handed.text.includes("Handed over to Test Staff. It is on their Follow-ups now.") && last.kind === "handover" && last.text === "Handed over from Test Admin to Test Staff. Wants Kedarnath in May. Waiting on their dates." && last.byName === "Test Admin",
+      `${handed.text.slice(0, 200)} | ${last?.text}`,
+    );
+    const nowStaff = await staff.get("/");
+    const nowAdmin = await admin.get("/");
+    check("it moves to the new person's Follow-ups and off yours", nowStaff.text.includes("Uttarakhand (test)") && !nowAdmin.text.includes("Uttarakhand (test)"), nowStaff.text.slice(0, 300));
+    const again = await admin.submit(iPage, "Where things stand", { to: other._id, note: "" }, "Hand over");
+    check("handing it to the person who already has it is refused", again.text.includes("Test Staff is already looking after it.") && (await activity()).filter((a) => a.kind === "handover").length === 1, again.text.slice(0, 200));
+    const list = await admin.get(`/inquiries?who=${other._id}`);
+    const nobody = await admin.get("/inquiries?who=nobody");
+    check("the inquiry list can show one person's inquiries, or those nobody looks after", list.text.includes("Uttarakhand (test)") && list.text.includes("Looked after by Test Staff") && !nobody.text.includes("Uttarakhand (test)"), list.text.slice(0, 300));
+  },
+
+  async team2() {
+    const { admin, staff, other, plus, iPage, tasks, activity } = await teamwork();
+    const past = await admin.submit(iPage, "Ask Travel Dilse for the Munnar", { text: "Chase the hotel", forId: other._id, dueOn: plus(-1) }, "Add task");
+    check("a task due in the past is refused", past.text.includes("The due day is in the past.") && (await tasks()).length === 0, past.text.slice(0, 200));
+    const set = await admin.submit(iPage, "Ask Travel Dilse for the Munnar", { text: "Ask Soul 2 Soul for May prices", forId: other._id, dueOn: plus(1) }, "Add task");
+    const [t1] = await tasks();
+    const last = (await activity()).at(-1);
+    check(
+      "a task for someone is saved on the inquiry and written in its history",
+      t1?.status === "open" && t1.forId === other._id && t1.dueOn === plus(1) && t1.inquiryId && set.text.includes("Task added for Test Staff.") && set.text.includes("Ask Soul 2 Soul for May prices") && last.kind === "task" && last.text.startsWith("Task for Test Staff: Ask Soul 2 Soul for May prices (by "),
+      `${set.text.slice(0, 200)} | ${last?.text}`,
+    );
+    const theirs = await staff.get("/");
+    const yours = await admin.get("/");
+    check("it shows in their tasks, due tomorrow and from who, and in yours under tasks you gave others", section(theirs, "Your tasks").includes("Ask Soul 2 Soul for May prices") && section(theirs, "Your tasks").includes("from Test Admin") && section(theirs, "Your tasks").includes("Due tomorrow") && section(yours, "Tasks you gave others").includes("Ask Soul 2 Soul for May prices") && !section(yours, "Your tasks").includes("Ask Soul 2 Soul"), section(theirs, "Your tasks").slice(0, 300));
+    const done = await staff.submit("/", `value="${t1._id}"`, {}, "Done");
+    const t1b = (await tasks())[0];
+    check("ticking it done from Follow-ups closes it, says who, and writes it in the history", t1b.status === "done" && t1b.doneBy === other._id && done.text.includes("Done: Ask Soul 2 Soul for May prices") && !section(done, "Your tasks").includes("Ask Soul 2 Soul") && (await activity()).at(-1).text === "Task done: Ask Soul 2 Soul for May prices", done.text.slice(0, 200));
+    const own = await admin.submit("/", "Call Travel Dilse about next", { text: "Renew the Travel Dilse rate sheet (test)", forId: (await person(ADMIN))._id }, "Add task");
+    const lone = await col("tasks").findOne({ text: "Renew the Travel Dilse rate sheet (test)" });
+    check("a task on its own, from Follow-ups, belongs to no customer and shows in your tasks", !!lone && !lone.inquiryId && !lone.customerId && section(own, "Your tasks").includes("Renew the Travel Dilse rate sheet (test)") && own.text.includes("Task added for you."), own.text.slice(0, 200));
+    if (lone) await admin.submit("/", `value="${lone._id}"`, {}, "Done");
+  },
+
+  async team3() {
+    const { admin, staff, me, other, iPage, tPage, inq, tasks, activity } = await teamwork();
+    const wrote = await admin.submit(iPage, 'aria-label="Note"', { text: "They called while you were out: prefer trains to flights.", forId: other._id }, "Add note");
+    const note = (await activity()).at(-1);
+    check("a note can be addressed to someone, and the history says it is not seen yet", note.kind === "note" && note.forId === other._id && !note.seenAt && wrote.text.includes("Note added for Test Staff.") && wrote.text.includes("For Test Staff, not seen yet"), wrote.text.slice(0, 200));
+    const theirs = await staff.get("/");
+    check("it shows on their Follow-ups under Notes for you, from who, and not on yours", section(theirs, "Notes for you").includes("prefer trains to flights") && section(theirs, "Notes for you").includes("From Test Admin") && !(await admin.get("/")).text.includes("prefer trains to flights"), section(theirs, "Notes for you").slice(0, 300));
+    const seen = await staff.submit("/", `value="${note._id}"`, {}, "Seen");
+    const after = (await activity()).find((a) => a._id === note._id);
+    check("pressing Seen marks it and takes it off their list; the inquiry shows when it was seen", !!after.seenAt && seen.text.includes("Marked as seen.") && !seen.text.includes("Notes for you") && (await admin.get(iPage)).text.includes("For Test Staff, seen"), seen.text.slice(0, 200));
+    const back = await admin.submit(tPage, "Where things stand", { to: me._id, note: "Back with me over Christmas." }, "Hand over");
+    const last = (await activity()).filter((a) => a.kind === "handover").at(-1);
+    check("handing over a customer moves their open inquiries, with the note in each history", (await inq()).ownerId === me._id && back.text.includes("Their open inquiry is yours now.") && last.text === "Test Admin took this over from Test Staff. Back with me over Christmas.", `${back.text.slice(0, 200)} | ${last?.text}`);
+    const ct = await admin.submit(tPage, "Call to ask about their parents", { text: "Send them the Char Dham package", forId: other._id }, "Add task");
+    const t = (await tasks()).at(-1);
+    check("a task can be set on the customer, not on one inquiry, and shows on their page", t.customerId === (await inq()).customerId && !t.inquiryId && t.status === "open" && ct.text.includes("Send them the Char Dham package") && ct.text.includes("Task added for Test Staff."), ct.text.slice(0, 200));
+    const page = await staff.get(tPage);
+    check("the customer page says who looks after them", page.text.includes("Looked after by Test Admin."), page.text.slice(0, 300));
+  },
+
   // ------------------------------------------------------------ change password
   async e() {
     const admin = new Browser("admin");
@@ -1122,6 +1216,8 @@ const PHASES = {
     removed.activity = (await col("activity").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.inquiries = (await col("inquiries").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.customers = (await col("customers").deleteMany({ _id: { $in: testCustomers } })).deletedCount;
+    // Tasks about the test customers, and any set for or by the test people.
+    removed.tasks = (await col("tasks").deleteMany({ $or: [{ customerId: { $in: testCustomers } }, { forId: { $in: ids } }, { createdBy: { $in: ids } }] })).deletedCount;
     // Test packages (with their files, in the bucket or on this computer) and suppliers: every one is named "... (test)".
     const testPackages = (await col("packages").find({ name: /\(test\)$/ }, { projection: { _id: 1 } }).toArray()).map((p) => p._id);
     removed.files = 0;
@@ -1143,7 +1239,7 @@ const PHASES = {
     await col("settings").updateOne({ _id: "settings" }, markup === undefined ? { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } } : markup === null ? { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "", markupPct: "" } } : { $set: { alertEmails: [ALERT_TO], markupPct: markup }, $unset: { updatedBy: "" } });
     console.log("removed:", JSON.stringify(removed));
     const left = {};
-    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters", "packages", "suppliers", "supplier_requests", "versions"]) left[n] = await col(n).countDocuments();
+    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters", "packages", "suppliers", "supplier_requests", "versions", "tasks"]) left[n] = await col(n).countDocuments();
     let roundFilesLeft = 0;
     for (const id of testInquiries) roundFilesLeft += (await store.list(`inquiries/${id}/`)).length;
     let filesLeft = existsSync(".data/files/packages") ? readdirSync(".data/files/packages").filter((d) => testPackages.includes(d)).length : 0;
@@ -1158,6 +1254,7 @@ const PHASES = {
       (await col("activity").countDocuments({ customerId: { $in: testCustomers } })) +
       (await col("supplier_requests").countDocuments({ customerId: { $in: testCustomers } })) +
       (await col("versions").countDocuments({ customerId: { $in: testCustomers } })) +
+      (await col("tasks").countDocuments({ $or: [{ customerId: { $in: testCustomers } }, { forId: { $in: ids } }, { createdBy: { $in: ids } }] })) +
       roundFilesLeft +
       (await col("packages").countDocuments({ name: /\(test\)$/ })) +
       (await col("suppliers").countDocuments({ name: /\(test\)$/ })) +
@@ -1177,7 +1274,7 @@ const PHASES = {
 // "all" leaves out y, which needs the app started with a made-up email key.
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES).filter((p) => p !== "y") : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y team1 team2 team3 e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addTravellerAction, saveCustomerAction, saveTravellerAction } from "../actions";
+import { addCustomerTaskAction, addTravellerAction, customerTaskDoneAction, handOverCustomerAction, saveCustomerAction, saveTravellerAction } from "../actions";
+import { PersonOptions, TaskLine } from "@/components/team";
 import { InquiryLine } from "@/components/inquiry-row";
 import { PendingButton } from "@/components/pending-button";
 import { Notes, one, sydney } from "@/components/ui";
@@ -8,17 +9,22 @@ import { requireUser } from "@/lib/auth";
 import { normalisePhone, whatsappLink } from "@/lib/contact";
 import { loadCustomer } from "@/lib/customers";
 import { customerInquiries } from "@/lib/inquiries";
-import { ageNow, formatDay, sydneyDay } from "@/lib/inquiry-rules";
+import { ageNow, formatDay, isOpen, sydneyDay } from "@/lib/inquiry-rules";
+import { listTeam, openTasks } from "@/lib/team";
+import { ownerLabel } from "@/lib/team-rules";
 
 export default async function CustomerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
   const c = await loadCustomer(id);
   if (!c) notFound();
-  const inquiries = await customerInquiries(c._id);
   const now = new Date();
   const today = sydneyDay(now);
+  const [inquiries, team] = await Promise.all([customerInquiries(c._id), listTeam()]);
+  const tasks = await openTasks({ customerId: c._id }, today, team);
+  const openOnes = inquiries.filter((i) => isOpen(i.stage));
+  const owners = [...new Set(openOnes.map((i) => ownerLabel(i, team)))];
   const phone = c.phoneKey && c.phone ? { key: c.phoneKey, display: c.phone } : c.phone ? normalisePhone(c.phone) : null;
   const wa = phone ? whatsappLink(phone) : null;
 
@@ -65,6 +71,78 @@ export default async function CustomerPage({ params, searchParams }: { params: P
           <InquiryLine key={i._id} row={{ doc: i, customer: c }} today={today} now={now} showCustomer={false} />
         ))}
         {inquiries.length === 0 && <p className="rounded-2xl border border-line bg-card px-4 py-3 text-sm text-muted">No inquiries.</p>}
+      </section>
+
+      <section id="team" className="scroll-mt-4 rounded-2xl border border-line bg-card p-5">
+        <h2 className="font-display text-xl text-navy">Team</h2>
+        <p className="mt-1 text-sm">
+          {openOnes.length === 0 ? "No open inquiries, so nobody is looking after this customer right now." : `Looked after by ${owners.join(" and ")}.`}
+        </p>
+        {openOnes.length > 0 && team.length > 1 && (
+          <details className="mt-2">
+            <summary className="cursor-pointer text-sm text-navy underline">Hand over this customer</summary>
+            <form action={handOverCustomerAction} className="mt-3 flex max-w-md flex-col gap-3">
+              <input type="hidden" name="id" value={c._id} />
+              <p className="text-xs text-muted">
+                {openOnes.length === 1 ? "Their open inquiry goes" : `All ${openOnes.length} of their open inquiries go`} to the person you choose, with your note in each history.
+              </p>
+              <label className="flex flex-col gap-1 text-xs text-muted">
+                To
+                <select className="field" name="to" required defaultValue="">
+                  <option value="" disabled>
+                    Choose who
+                  </option>
+                  <PersonOptions team={team} me={user.uid} />
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-muted">
+                Where things stand (optional)
+                <textarea className="field min-h-16" name="note" maxLength={1000} placeholder="Prefers WhatsApp after 6pm. Waiting on the Kerala quote." />
+              </label>
+              <div>
+                <PendingButton pendingLabel="Handing over…" className="btn-line">
+                  Hand over
+                </PendingButton>
+              </div>
+            </form>
+          </details>
+        )}
+
+        <h3 className="mt-5 border-t border-line pt-4 font-display text-lg text-navy">Tasks</h3>
+        {tasks.length > 0 ? (
+          <ul className="mt-2 flex flex-col gap-2">
+            {tasks.map((r) => (
+              <TaskLine key={r.task._id} row={r} today={today} me={user.uid} action={customerTaskDoneAction} hidden={{ id: c._id }} showWhat={!!r.inquiry} />
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-sm text-muted">No open tasks for this customer.</p>
+        )}
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm text-navy underline">Add a task</summary>
+          <form action={addCustomerTaskAction} className="mt-3 flex max-w-md flex-col gap-3">
+            <input type="hidden" name="id" value={c._id} />
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              What to do
+              <textarea className="field min-h-16" name="text" required minLength={2} maxLength={500} placeholder="Call to ask about their parents' travel dates" />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              For
+              <select className="field" name="forId" defaultValue={user.uid} required>
+                <PersonOptions team={team} me={user.uid} />
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              By (optional)
+              <input className="field" type="date" name="dueOn" min={today} />
+            </label>
+            <div>
+              <PendingButton pendingLabel="Adding…" className="btn-line">
+                Add task
+              </PendingButton>
+            </div>
+          </form>
+        </details>
       </section>
 
       <div className="grid gap-5 lg:grid-cols-2">

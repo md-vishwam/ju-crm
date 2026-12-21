@@ -23,8 +23,15 @@ async function main() {
   await c.supplierRequests.createIndex({ inquiryId: 1, createdAt: 1 });
   // Version numbers run 1, 2, 3 within an inquiry; two people adding at once can't both get the same one.
   await c.versions.createIndex({ inquiryId: 1, no: 1 }, { unique: true });
+  // Team: each person's inquiries, their tasks, and notes addressed to them.
+  await c.inquiries.createIndex({ ownerId: 1, stage: 1 });
+  await c.tasks.createIndex({ forId: 1, status: 1, dueOn: 1 });
+  await c.tasks.createIndex({ createdBy: 1, status: 1 });
+  await c.tasks.createIndex({ inquiryId: 1, status: 1 });
+  await c.tasks.createIndex({ customerId: 1, status: 1 });
+  await c.activity.createIndex({ forId: 1, seenAt: 1 }, { sparse: true });
 
-  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox, customers: c.customers, inquiries: c.inquiries, activity: c.activity, packages: c.packages, supplier_requests: c.supplierRequests, versions: c.versions, suppliers: c.suppliers })) {
+  for (const [name, col] of Object.entries({ users: c.users, tokens: c.tokens, rate_limits: c.rateLimits, outbox: c.outbox, customers: c.customers, inquiries: c.inquiries, activity: c.activity, packages: c.packages, supplier_requests: c.supplierRequests, versions: c.versions, suppliers: c.suppliers, tasks: c.tasks })) {
     console.log(name.padEnd(12), (await col.indexes()).map((i) => i.name).join(", "));
   }
   await (await getClient()).close();

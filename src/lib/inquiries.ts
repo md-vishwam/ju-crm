@@ -92,6 +92,8 @@ export async function createInquiry(user: Session, customerId: string, input: In
     stage: "new",
     stageSince: now,
     ...(followUp.on ? { followUpOn: followUp.on, followUpNote: followUp.note } : {}),
+    // Whoever adds it looks after it, until it is handed over.
+    ownerId: user.uid,
     createdAt: now,
     createdBy: user.uid,
     updatedAt: now,
@@ -161,16 +163,6 @@ export async function setFollowUp(user: Session, id: string, input: FollowUpInpu
       : { $set: { updatedAt: now, updatedBy: user.uid }, $unset: { followUpOn: "", followUpNote: "" } },
   );
   await log(user, before, "follow_up", followUpLine(input.on, input.note), now);
-}
-
-export async function addNote(user: Session, id: string, text: string): Promise<void> {
-  const note = text.trim();
-  if (note.length < 2) throw new CrmError("Write the note first.");
-  if (note.length > 2000) throw new CrmError("That note is too long. Keep it under 2,000 characters.");
-  const { inquiries } = await collections();
-  const i = await inquiries.findOneAndUpdate({ _id: id }, { $set: { updatedAt: new Date(), updatedBy: user.uid } }, { projection: { customerId: 1 } });
-  if (!i) throw new CrmError("Inquiry not found.");
-  await log(user, i, "note", note);
 }
 
 /**
@@ -276,9 +268,9 @@ export interface FollowUps {
 }
 
 /** Every open inquiry, sorted into the lists on the Follow-ups page. One inquiry can be in a date list and a waiting list. */
-export async function followUps(today: string): Promise<FollowUps> {
+export async function followUps(today: string, keep: (i: InquiryDoc) => boolean = () => true): Promise<FollowUps> {
   const { inquiries } = await collections();
-  const rows = await withCustomers(await inquiries.find({ stage: { $in: OPEN_STAGES } }).sort({ stageSince: 1 }).limit(1000).toArray());
+  const rows = await withCustomers((await inquiries.find({ stage: { $in: OPEN_STAGES } }).sort({ stageSince: 1 }).limit(1000).toArray()).filter(keep));
   const byDay = (a: InquiryRow, b: InquiryRow) => (a.doc.followUpOn ?? "").localeCompare(b.doc.followUpOn ?? "");
   const dated = rows.filter((r) => r.doc.followUpOn).sort(byDay);
   return {

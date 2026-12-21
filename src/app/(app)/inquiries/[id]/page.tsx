@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addNoteAction, followUpAction, markLostAction, packagesSentAction, setStageAction } from "../actions";
+import { addNoteAction, followUpAction, inquiryNoteSeenAction, markLostAction, packagesSentAction, setStageAction } from "../actions";
 import { CustomerVersions, SupplierRequests } from "./rounds";
+import { TeamBox } from "./team";
+import { PersonOptions } from "@/components/team";
 import { InquiryLine } from "@/components/inquiry-row";
 import { PendingButton } from "@/components/pending-button";
 import { Notes, one, sydney } from "@/components/ui";
@@ -19,6 +21,8 @@ import { listPackages } from "@/lib/packages";
 import { waitingOn } from "@/lib/round-rules";
 import { loadRounds } from "@/lib/rounds";
 import { listSuppliers } from "@/lib/suppliers";
+import { doneTasks, listTeam, openTasks } from "@/lib/team";
+import { ownerLabel, ownerOf } from "@/lib/team-rules";
 import { travellerLabel } from "@/lib/traveller-label";
 import type { InquiryStage } from "@/lib/types";
 
@@ -31,8 +35,10 @@ const KIND_STYLE: Record<string, string> = {
   packages: "bg-violet-100 text-violet-900",
   supplier: "bg-amber-100 text-amber-900",
   version: "bg-teal-100 text-teal-900",
+  handover: "bg-rose-100 text-rose-900",
+  task: "bg-lime-100 text-lime-900",
 };
-const KIND_LABEL: Record<string, string> = { created: "Added", stage: "Stage", follow_up: "Follow-up", note: "Note", edited: "Edit", packages: "Packages", supplier: "Supplier", version: "Version" };
+const KIND_LABEL: Record<string, string> = { created: "Added", stage: "Stage", follow_up: "Follow-up", note: "Note", edited: "Edit", packages: "Packages", supplier: "Supplier", version: "Version", handover: "Handover", task: "Task" };
 
 /** One package to tick, with a link to open it. */
 function PackageChoice({ id, name, about, match }: { id: string; name: string; about: string; match: boolean }) {
@@ -52,13 +58,13 @@ function PackageChoice({ id, name, about, match }: { id: string; name: string; a
 }
 
 export default async function InquiryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireUser();
+  const user = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
   const found = await loadInquiry(id);
   if (!found) notFound();
   const { inquiry: i, customer, history } = found;
-  const [theirs, library, rounds, suppliers] = await Promise.all([customerInquiries(customer._id), listPackages({ activeOnly: true }), loadRounds(i._id), listSuppliers({ activeOnly: true })]);
+  const [theirs, library, rounds, suppliers, team] = await Promise.all([customerInquiries(customer._id), listPackages({ activeOnly: true }), loadRounds(i._id), listSuppliers({ activeOnly: true }), listTeam()]);
   const others = theirs.filter((o) => o._id !== i._id);
   // Packages for the same places come first. A long library is folded away after them.
   const choices = sortForInquiry(library, i.destinations);
@@ -73,6 +79,8 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
   // The private link for each version that is with the customer, to copy or email.
   const links = Object.fromEntries(await Promise.all(rounds.versions.filter((v) => v.status === "sent").map(async (v) => [v._id, await staffLink(v)] as const)));
   const days = daysInStage(i.stageSince, now);
+  const [tasks, done] = await Promise.all([openTasks({ inquiryId: i._id }, today, team), doneTasks({ inquiryId: i._id }, team)]);
+  const owner = ownerOf(i, team);
   const n = nights(i);
   const going = customer.travellers.filter((t) => i.travellerIds.includes(t.id));
   const phone = customer.phoneKey && customer.phone ? { key: customer.phoneKey, display: customer.phone } : customer.phone ? normalisePhone(customer.phone) : null;
@@ -107,7 +115,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
           </Link>
         </div>
         <p className="text-sm text-muted">
-          {i.inquiryNo} · added {sydney(i.createdAt)}
+          {i.inquiryNo} · added {sydney(i.createdAt)} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(i, team)}
           {open && ` · ${waiting === "us" ? "your move" : waiting === "supplier" ? "waiting on supplier" : "waiting on customer"} ${days === 0 ? "since today" : `for ${daysText(days)}`}`}
         </p>
       </div>
@@ -222,15 +230,24 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
           <SupplierRequests inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} requests={rounds.requests} suppliers={suppliers} />
           <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} title={i.destinations} links={links} customerEmail={customer.email} emailOn={emailEnabled()} />
 
-          <section className="order-3 min-w-0 rounded-2xl border border-line bg-card p-5 lg:order-none">
+          <section id="history" className="order-3 min-w-0 scroll-mt-4 rounded-2xl border border-line bg-card p-5 lg:order-none">
             <h2 className="font-display text-xl text-navy">History</h2>
             <form action={addNoteAction} className="mt-3 flex flex-col gap-2">
               <input type="hidden" name="id" value={i._id} />
               <textarea className="field min-h-20" name="text" required minLength={2} maxLength={2000} placeholder="Called, left a message. Wants to add Munnar." aria-label="Note" />
-              <div>
+              <div className="flex flex-wrap items-center gap-3">
                 <PendingButton pendingLabel="Adding…" className="btn-line">
                   Add note
                 </PendingButton>
+                {team.length > 1 && (
+                  <label className="flex items-center gap-2 text-xs text-muted">
+                    For
+                    <select className="field py-1 text-sm" name="forId" defaultValue="" aria-label="Who the note is for">
+                      <option value="">Everyone</option>
+                      <PersonOptions team={team.filter((m) => m._id !== user.uid)} me={user.uid} />
+                    </select>
+                  </label>
+                )}
               </div>
             </form>
             <ol className="mt-4 flex flex-col gap-3">
@@ -241,7 +258,23 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
                     <span className="whitespace-pre-wrap">{h.text}</span>
                     <span className="block text-xs text-muted">
                       {sydney(h.at)} · {h.byName}
+                      {h.forId && (
+                        <>
+                          {" · "}
+                          <span className={h.forId === user.uid && !h.seenAt ? "font-semibold text-navy" : ""}>For {h.forId === user.uid ? "you" : h.forName}</span>
+                          {h.seenAt ? `, seen ${sydney(h.seenAt)}` : ", not seen yet"}
+                        </>
+                      )}
                     </span>
+                    {h.forId === user.uid && !h.seenAt && (
+                      <form action={inquiryNoteSeenAction} className="mt-1">
+                        <input type="hidden" name="id" value={i._id} />
+                        <input type="hidden" name="noteId" value={h._id} />
+                        <PendingButton pendingLabel="…" className="btn-line px-2 py-1 text-xs">
+                          Seen
+                        </PendingButton>
+                      </form>
+                    )}
                   </span>
                 </li>
               ))}
@@ -250,6 +283,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
         </div>
 
         <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-none">
+          <TeamBox i={i} team={team} me={user.uid} open={open} today={today} tasks={tasks} done={done} />
           <section className="rounded-2xl border border-line bg-card p-5">
             <h2 className="font-display text-xl text-navy">Next follow-up</h2>
             {open ? (

@@ -83,8 +83,12 @@ export async function answerByLink(versionId: string, token: string, raw: { answ
   }
   // Tell staff. A notice that fails to send must never undo or hide the customer's answer.
   try {
-    const { users } = await collections();
-    const staff = await users.find({ status: "active" }, { projection: { name: 1, email: 1 } }).toArray();
+    // The person looking after the inquiry hears about it; with nobody (or someone who left), everyone does.
+    const { users, inquiries } = await collections();
+    const active = await users.find({ status: "active" }, { projection: { name: 1, email: 1 } }).toArray();
+    const ownerId = (await inquiries.findOne({ _id: link.version.inquiryId }, { projection: { ownerId: 1 } }))?.ownerId;
+    const owner = active.find((u) => u._id === ownerId);
+    const staff = owner ? [owner] : active;
     const url = `${await appUrl()}/inquiries/${link.version.inquiryId}#versions`;
     const name = versionName(link.version);
     const detail = result.accepted ? (result.option ? `${result.option.name}: ${optionLine(result.option, link.version.currency ?? "AUD")}${text ? `. They added: ${text}` : ""}` : text ? `They added: ${text}` : undefined) : `They want: ${text}`;

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { addTraveller, contactOf, CrmError, CustomerInput, findByContact, removeTraveller, TravellerInput, updateCustomer, updateTraveller } from "@/lib/customers";
 import { sydneyDay } from "@/lib/inquiry-rules";
+import { addTask, completeTask, handOverCustomer, HandoverInput, TaskInput } from "@/lib/team";
 
 const str = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -60,5 +61,34 @@ export async function saveTravellerAction(f: FormData) {
     const input = TravellerInput.parse({ name: str(f, "name"), relation: str(f, "relation"), age: str(f, "age") });
     await updateTraveller(user, customerId, travellerId, input, sydneyDay(new Date()));
     return `${input.name} saved.`;
+  });
+}
+
+// ---------------------------------------------------------------- team
+
+/** Gives every open inquiry of this customer to one person. */
+export async function handOverCustomerAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (customerId) => {
+    const { name, moved } = await handOverCustomer(user, customerId, HandoverInput.parse({ to: str(f, "to"), note: str(f, "note") }));
+    const what = moved === 1 ? "Their open inquiry is" : `Their ${moved} open inquiries are`;
+    return name === user.name ? `${what} yours now.` : `${what} with ${name} now.`;
+  });
+}
+
+export async function addCustomerTaskAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (customerId) => {
+    const input = TaskInput.parse({ text: str(f, "text"), forId: str(f, "forId"), dueOn: str(f, "dueOn"), customerId });
+    const name = await addTask(user, input, sydneyDay(new Date()));
+    return name === user.name ? "Task added for you." : `Task added for ${name}.`;
+  });
+}
+
+export async function customerTaskDoneAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async () => {
+    const t = await completeTask(user, hexId(f, "taskId", 24));
+    return `Done: ${t.text}`;
   });
 }

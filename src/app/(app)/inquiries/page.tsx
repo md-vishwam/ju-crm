@@ -4,21 +4,26 @@ import { one, withParams } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { listInquiries, TABS } from "@/lib/inquiries";
 import { STAGE, sydneyDay } from "@/lib/inquiry-rules";
+import { listTeam } from "@/lib/team";
+import { ownerLabel, ownerOf } from "@/lib/team-rules";
 import type { InquiryStage } from "@/lib/types";
 
 export default async function InquiriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireUser();
+  const user = await requireUser();
   const sp = await searchParams;
   const q = one(sp.q)?.slice(0, 80);
   const tab = TABS.find((t) => t.key === one(sp.tab)) ?? TABS[0];
   const stage = one(sp.stage);
-  const rows = await listInquiries({ q });
+  const [all, team] = await Promise.all([listInquiries({ q }), listTeam()]);
+  // "who" is a person's id, or "nobody" for inquiries nobody is looking after.
+  const who = one(sp.who);
+  const rows = !who ? all : all.filter((r) => (who === "nobody" ? !ownerOf(r.doc, team) : ownerOf(r.doc, team)?._id === who));
   const inTab = rows.filter((r) => (tab.stages as readonly InquiryStage[]).includes(r.doc.stage));
   const shown = stage ? inTab.filter((r) => r.doc.stage === stage) : inTab;
   const count = (stages: readonly InquiryStage[]) => rows.filter((r) => stages.includes(r.doc.stage)).length;
   const now = new Date();
   const today = sydneyDay(now);
-  const current = { q, tab: tab.key === "open" ? undefined : tab.key, stage };
+  const current = { q, tab: tab.key === "open" ? undefined : tab.key, stage, who };
 
   return (
     <div className="flex flex-col gap-5">
@@ -35,9 +40,20 @@ export default async function InquiriesPage({ searchParams }: { searchParams: Pr
       <form className="flex flex-wrap items-center gap-2" action="/inquiries">
         {tab.key !== "open" && <input type="hidden" name="tab" value={tab.key} />}
         <input className="field w-full max-w-sm" type="search" name="q" defaultValue={q} placeholder="Search by name, phone, place or number" aria-label="Search inquiries" />
+        {team.length > 1 && (
+          <select className="field w-auto" name="who" defaultValue={who ?? ""} aria-label="Looked after by">
+            <option value="">Anyone looking after it</option>
+            {team.map((m) => (
+              <option key={m._id} value={m._id}>
+                {m._id === user.uid ? "You" : m.name}
+              </option>
+            ))}
+            <option value="nobody">Nobody yet</option>
+          </select>
+        )}
         <button className="btn-line">Search</button>
-        {q && (
-          <Link href={withParams("/inquiries", current, { q: undefined, stage: undefined })} className="text-sm text-muted underline">
+        {(q || who) && (
+          <Link href={withParams("/inquiries", current, { q: undefined, stage: undefined, who: undefined })} className="text-sm text-muted underline">
             Clear
           </Link>
         )}
@@ -74,7 +90,7 @@ export default async function InquiriesPage({ searchParams }: { searchParams: Pr
 
       <div className="flex flex-col gap-2">
         {shown.map((r) => (
-          <InquiryLine key={r.doc._id} row={r} today={today} now={now} />
+          <InquiryLine key={r.doc._id} row={r} today={today} now={now} owner={team.length > 1 && ownerOf(r.doc, team)?._id !== user.uid ? ownerLabel(r.doc, team) : undefined} />
         ))}
         {shown.length === 0 && (
           <p className="rounded-2xl border border-line bg-card p-6 text-sm text-muted">
