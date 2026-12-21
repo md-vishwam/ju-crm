@@ -19,7 +19,7 @@ export default async function BackupsPage({ searchParams }: { searchParams: Prom
       <div>
         <h1 className="font-display text-3xl text-navy">Backups</h1>
         <p className="mt-1 text-sm text-muted">
-          Every night at about 3am Sydney time, a copy of everything in the CRM is saved to private storage and kept for 35 days. Uploaded files are stored separately and are
+          Every night at about 3am Sydney time, a copy of everything in JU Customers is saved to private storage and kept for 35 days. Uploaded files are stored separately and are
           not in the copy. If a backup fails, the problem-alert email says so.
         </p>
       </div>

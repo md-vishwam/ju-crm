@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { Header } from "@/components/header";
 
 export const metadata: Metadata = {
-  title: "Journeys Unlimited CRM",
-  description: "Customer CRM for Journeys Unlimited staff.",
+  title: "JU Customers",
+  description: "Journeys Unlimited customers, for staff only.",
 };
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {

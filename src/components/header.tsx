@@ -26,7 +26,7 @@ export async function Header() {
       {/* On a phone the links drop below the name and wrap, so every one shows without sliding. */}
       <div className="mx-auto flex min-h-14 w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 md:gap-x-6 md:px-6">
         <Link href="/" className="font-display text-xl whitespace-nowrap text-gold">
-          JU CRM
+          JU Customers
         </Link>
         {user && (
           <nav className="order-last flex w-full flex-wrap items-center gap-x-4 gap-y-1 pb-1 text-sm whitespace-nowrap md:order-none md:w-auto md:flex-1 md:flex-nowrap md:overflow-x-auto md:pb-0">

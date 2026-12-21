@@ -167,7 +167,7 @@ export function SupplierRequests({ inquiryId, open, stage, today, filesEnabled, 
 
 /** The form that emails a version's private link to the customer. */
 function EmailLink({ inquiryId, versionId, to, button, emailOn }: { inquiryId: string; versionId: string; to?: string; button: string; emailOn: boolean }) {
-  if (!emailOn) return <p className="text-xs text-muted">Email is not set up on this site yet, so the CRM can&apos;t send it for you.</p>;
+  if (!emailOn) return <p className="text-xs text-muted">Email is not set up on this site yet, so copy the link and send it yourself.</p>;
   return (
     <details>
       <summary className="cursor-pointer text-sm text-navy underline">Email it to the customer</summary>

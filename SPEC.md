@@ -136,7 +136,7 @@ How the team works (built 21 Dec 2026):
 
 How the website form works (built 21 Dec 2026):
 
-- **Its own page,** crm.journeysunlimited.au/plan-a-trip, with no sign-in. The website gets a button that links to it.
+- **Its own page,** customers.journeysunlimited.au/plan-a-trip, with no sign-in. The website gets a button that links to it.
 - **It asks for** name, a phone or an email (one is enough), where, what they are looking for (ideas, a planned trip, a group tour, one hotel or service), the kind of trip, dates or roughly when, adults and children, flying from, flights, an optional budget, and anything else.
 - **Each one becomes an inquiry** from the Website, with a follow-up today ("Reply within a day"), looked after by the person in Settings (with nobody chosen, it shows on everyone's Follow-ups). The visitor sees a thank-you page with the inquiry's reference.
 - **A phone or email already on file** links the inquiry to that customer (one with both comes first). The customer's details are never changed from the public form: anything that differs is written in the inquiry's notes for staff to check, and staff are told if several customers matched.
@@ -178,7 +178,7 @@ Group departures as their own thing: one itinerary, one price, many customers.
 ## 6. How it runs
 
 - Next.js 16 (App Router), TypeScript, Tailwind v4, MongoDB driver, zod, vitest. Read `AGENTS.md` before framework work.
-- Repo `md-vishwam/ju-crm`. Pushing `main` deploys on Vercel. Live address: crm.journeysunlimited.au.
+- Repo `md-vishwam/ju-crm`. Pushing `main` deploys on Vercel. Live address: customers.journeysunlimited.au.
 - Database `jucrm` on its own MongoDB Atlas cluster (project and cluster separate from ju-tap's), in Sydney. Network access is open to all addresses, which Vercel needs, so the database password is the only lock.
 - Work happens on a branch. `main` is the live site: merge only what has passed the tests.
 - Email through Resend from operations@journeysunlimited.au. Every email is logged; ones that did not go out are kept in full under Admin › Emails.
@@ -193,10 +193,10 @@ Maulik asked (19 Dec 2026) for these to wait until every stage 1 feature is buil
 1. **A database user `ju-crm`** limited to reading and writing `jucrm`, with a long random password. Put it in Vercel's `MONGODB_URI`. Until then the live site and the Mac use `maulik_db_user`, an admin for the whole cluster.
 2. **Vercel settings** (names in `.env.example`): `RESEND_API_KEY`, `EMAIL_FROM=operations@journeysunlimited.au`, `CRON_SECRET`, `ALERT_EMAIL`, `APP_URL`. `MONGODB_URI` and `SESSION_SECRET` are already there.
 3. **The live site's R2 bucket:** a second bucket (not `ju-crm-dev`), location Oceania, with its own API token limited to that bucket (Object Read & Write). Put `R2_BUCKET_URL`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in Vercel. Check the bucket's Settings page shows it landed in Oceania; `/api/health` should then say `"fileStorage":"r2"`.
-4. **The address** crm.journeysunlimited.au: add it to the Vercel project, then the CNAME in GoDaddy.
+4. **The address** customers.journeysunlimited.au: add it to the Vercel project, then the CNAME in GoDaddy.
 5. **The first people:** Pathik and Maulik as admins (`SEED_STAFF`, then `npm run db:seed`). Each chooses a password from an emailed link.
 6. **Check on the live site:** sign in with a real emailed code, send a test alert, press "Back up now" and download it, confirm operations@ is a mailbox Pathik reads.
-7. **Website inquiries:** in Settings, choose Maulik under "Website inquiries", then add a "Plan a trip" button on journeysunlimited.au that links to crm.journeysunlimited.au/plan-a-trip.
+7. **Website inquiries:** in Settings, choose Maulik under "Website inquiries", then add a "Plan a trip" button on journeysunlimited.au that links to customers.journeysunlimited.au/plan-a-trip.
 8. **Tidy:** remove `MONGODB_USERNAME` and `MONGODB_PASSWORD` from `crm.env.local` (nothing reads them).
 
 Open questions:

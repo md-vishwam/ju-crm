@@ -7,7 +7,7 @@ export default function NotFound() {
       <h1 className="font-display text-2xl text-navy">We couldn&apos;t find that page</h1>
       <p className="text-sm text-muted">The link may be old or mistyped.</p>
       <Link href="/" className="text-sm text-navy underline">
-        Go to the CRM
+        Go to JU Customers
       </Link>
     </main>
   );

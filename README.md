@@ -5,7 +5,7 @@ Customer CRM for Journeys Unlimited. Staff only.
 It is a separate app from ju-tap (the B2B quote builder): its own repo, its own database and its own
 sign-ins. The build plan is in `SPEC.md`.
 
-- Live address: crm.journeysunlimited.au (not live yet)
+- Live address: customers.journeysunlimited.au (not live yet)
 - Stack: Next.js 16 (App Router), TypeScript, Tailwind v4, MongoDB, zod, vitest
 - Deploys: pushing `main` deploys on Vercel
 

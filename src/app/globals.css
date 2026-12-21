@@ -1,7 +1,10 @@
 @import "tailwindcss";
 
-/* Journeys Unlimited palette: navy and gold on a warm ground. Same look as ju-tap. */
-@theme inline {
+/*
+ * Journeys Unlimited palette: navy and gold on a warm ground, as on the website and in Partners.
+ * Not "inline", so the colours can be swapped for a part of the page (see .theme-staff).
+ */
+@theme {
   --color-navy: #203048;
   --color-navy-deep: #152233;
   --color-gold: #c8a050;
@@ -13,6 +16,23 @@
   --color-muted: #566273;
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Marcellus", Georgia, "Times New Roman", serif;
+}
+
+/*
+ * Staff screens are teal and coral, so they are never mistaken for Partners (navy and gold).
+ * Pages customers see (their link, the Plan a trip form) put .theme-brand back to navy and gold.
+ */
+.theme-staff {
+  --color-navy: #0f4c4a;
+  --color-navy-deep: #0a3533;
+  --color-gold: #f4a48f;
+  --color-gold-ink: #9a3b24;
+}
+.theme-brand {
+  --color-navy: #203048;
+  --color-navy-deep: #152233;
+  --color-gold: #c8a050;
+  --color-gold-ink: #7a5c14;
 }
 
 body {

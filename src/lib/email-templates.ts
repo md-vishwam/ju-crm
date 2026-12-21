@@ -34,8 +34,8 @@ ${l.footer ? `<tr><td style="padding:14px 24px;border-top:1px solid #e3dbc8;font
 
 const JU = "Journeys Unlimited";
 /** What staff see the app called. */
-export const APP = "Journeys Unlimited CRM";
-const FOOTER = `${JU} · customer CRM, staff only`;
+export const APP = "JU Customers";
+const FOOTER = `${JU} · JU Customers, staff only`;
 
 export const resetEmail = (name: string, url: string) => ({
   subject: `Reset your ${APP} password`,

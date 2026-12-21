@@ -12,7 +12,7 @@ export default async function EmailsPage() {
     <div className="flex flex-col gap-5">
       <div>
         <h1 className="font-display text-3xl text-navy">Emails</h1>
-        <p className="mt-1 text-sm text-muted">The last 100 emails the CRM sent or tried to send.</p>
+        <p className="mt-1 text-sm text-muted">The last 100 emails JU Customers sent or tried to send.</p>
         {!emailEnabled() && (
           <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
             Email is not connected on this computer, so nothing goes out. Each email is kept here in full so you can test. Links in them work: treat

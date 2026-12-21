@@ -29,7 +29,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <div>
           <h2 className="font-display text-xl text-navy">Problem alerts</h2>
           <p className="mt-1 text-sm text-muted">
-            When something breaks (an email doesn&apos;t go out, a page fails, the nightly backup fails), the CRM emails these addresses. At most one email per problem every 6
+            When something breaks (an email doesn&apos;t go out, a page fails, the nightly backup fails), JU Customers emails these addresses. At most one email per problem every 6
             hours. Leave it empty to email every admin.
           </p>
         </div>

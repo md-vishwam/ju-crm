@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 
 const SCREENS = [
   { href: "/admin/people", label: "People", about: "Who can sign in, and what they can do." },
-  { href: "/admin/emails", label: "Emails", about: "Every email the CRM has sent or tried to send." },
+  { href: "/admin/emails", label: "Emails", about: "Every email JU Customers has sent or tried to send." },
   { href: "/admin/backups", label: "Backups", about: "The nightly copy of the data." },
   { href: "/admin/settings", label: "Settings", about: "Who hears about problems." },
 ];

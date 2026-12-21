@@ -21,7 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="mx-auto mt-12 w-full max-w-sm rounded-2xl border border-line bg-card p-8">
       <h1 className="font-display text-3xl text-navy">Sign in</h1>
-      <p className="mt-1 text-sm text-muted">Journeys Unlimited CRM. Staff only.</p>
+      <p className="mt-1 text-sm text-muted">JU Customers. Staff only.</p>
       {reset && <p className="mt-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">Password saved. Sign in with your new password.</p>}
       <form action={login} className="mt-6 flex flex-col gap-4">
         <label className="flex flex-col gap-1 text-sm font-medium">

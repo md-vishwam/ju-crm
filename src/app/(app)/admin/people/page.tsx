@@ -20,7 +20,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
       <div>
         <h1 className="font-display text-3xl text-navy">People</h1>
         <p className="mt-1 text-sm text-muted">
-          Who can sign in to the CRM. Nobody can sign up by themselves: add each person here and they choose their own password from an emailed link. Admins can also manage
+          Who can sign in to JU Customers. Nobody can sign up by themselves: add each person here and they choose their own password from an emailed link. Admins can also manage
           people, settings and backups.
         </p>
       </div>
