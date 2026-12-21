@@ -56,7 +56,7 @@ Shorter paths:
 
 ### Stage 1: inquiry to approved quote (building now)
 
-Built so far: 1 (except the website form), 2, 3, 4, 5 and 6, plus the supplier list. Next: the website form, then the go-live list.
+Built so far: 1 (except the website form), 2, 3, 4, 5, 6 and 7, plus the supplier list. Next: the website form, then the go-live list.
 
 1. **Customers and inquiries.** Travellers with ages. Source (WhatsApp, website, phone, referral), trip type (family visit, wedding, pilgrimage, holiday), destinations (any), tentative dates, departure city, flights needed, budget, next follow-up date, activity log. A warning when the same phone or email inquires again. Inquiries come in by a quick add (for WhatsApp messages) and a form for the website.
 2. **Packages.** Pathik's library by destination, no prices. Upload an existing file or type day by day.
@@ -64,6 +64,7 @@ Built so far: 1 (except the website form), 2, 3, 4, 5 and 6, plus the supplier l
 4. **Prices on a quote.** A quote is a version with prices. It has one or more options (hotel grades, say), each with a price per person in the currency the customer will pay in (AUD unless they pay from India in INR) and the number of people. Staff only: the supplier's amount and currency, the exchange rate Pathik enters, and a markup percentage. The CRM works out a suggested price per person; Pathik can type over it and sees the margin he ends up with.
 5. **Sending.** A private link that shows the Journeys Unlimited file and the options, where the customer approves one option or asks for changes; and email from operations@journeysunlimited.au. The PDF is the file Pathik uploaded.
 6. **Follow-ups.** Due today, overdue, waiting on supplier, waiting on customer, with days waiting.
+7. **Team.** Who looks after each inquiry, handing over, tasks and notes for each other (asked for on 21 Dec 2026, with Apurva likely to join).
 
 Inquiry stages: New → Packages sent → With supplier → With customer → Itinerary agreed → Quote requested → Quote sent → Approved, or Lost with a reason. A hotel-only or group inquiry can skip straight to the quote.
 
@@ -121,6 +122,17 @@ How the customer link works (built 20 Dec 2026):
 - **"Email it"** sends the link from operations@journeysunlimited.au to the customer's email (which can be typed over) with an optional line from Pathik, and marks a version not yet sent as sent that day. If the email does not go out, nothing is marked. Replies go to operations@. Real sending needs the email key (go-live list); until then the page says so and the link is copied by hand.
 - **The link is hard to guess and is not kept anywhere.** It is worked out from a secret only the site knows, so a copy of the database does not contain working links. Tries at answering are limited (20 in 15 minutes).
 - **The page tells browsers** not to pass its address to other sites and search engines not to list it.
+
+How the team works (built 21 Dec 2026):
+
+- **One person looks after each inquiry.** Whoever adds it, until it is handed over. One person, not several, so nobody assumes the other is on it. An inquiry with nobody, or with someone whose access was removed, counts as everyone's.
+- **Handing over** says who to and, optionally, where things stand. It goes in the history ("Handed over from Pathik to Maulik. …"). On a customer's page one button hands over all their open inquiries. Anyone can hand over anything; the history records who did.
+- **Tasks:** what to do, who does it and, if needed, by which day. A task can be on an inquiry (and goes in its history), on a customer, or on its own. It stays open until someone ticks it done; it is never deleted.
+- **Notes for someone:** a note in an inquiry's history can be addressed to one person. It shows on their Follow-ups under "Notes for you" until they press Seen, and the history shows whether it was seen.
+- **Follow-ups shows your own work first:** your inquiries, anything nobody looks after, your tasks, notes for you, and tasks you gave others. "Everyone's" shows the whole team, saying who looks after what. The Inquiries list can be filtered by who looks after them.
+- **No emails for any of this** (Maulik's choice): it all shows on Follow-ups. A customer's answer on their link is emailed to the person looking after the inquiry (everyone, if nobody is).
+- **New people** (Apurva) are added under Admin › People. Staff can do all the customer work; only admins see People, Emails, Backups and Settings. Someone invited can be given work before they first sign in.
+- **Website inquiries** will go to one person chosen in Settings (built with the website form).
 
 What Pathik's sample files showed (19 Dec 2026; kept in `docs/` on Maulik's Mac, never in the repo):
 

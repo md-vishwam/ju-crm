@@ -43,7 +43,7 @@ export function TaskLine({ row, today, me, action, hidden, showFor = true, showW
         <span className="block text-xs text-muted">
           {showFor && (t.forId === me ? "For you" : `For ${row.forName}`)}
           {showFor && " · "}
-          {t.createdBy === me ? "set by you" : `from ${t.createdByName}`} {sydney(t.createdAt, false)}
+          {t.createdBy === me ? "set by you" : `from ${t.createdByName}`}, {sydney(t.createdAt, false)}
           {due && (
             <>
               {" · "}
