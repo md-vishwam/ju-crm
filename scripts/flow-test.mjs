@@ -85,6 +85,11 @@ const client = new MongoClient(process.env.MONGODB_URI.trim(), { serverSelection
 await client.connect();
 const dbName = process.env.MONGODB_DB?.trim() || "jucrm";
 const db = client.db(dbName);
+// Never run against a database real people use: the live site's has people who are not test people.
+if ((await db.collection("users").countDocuments({ email: { $not: /@example\.invalid$/ } })) > 0) {
+  console.error(`${dbName} has real people in it, so the flow test will not run there. Use a test database: MONGODB_DB=jucrm_dev.`);
+  process.exit(2);
+}
 const col = (n) => db.collection(n);
 const sha = (t) => createHash("sha256").update(t).digest("hex");
 
@@ -314,7 +319,7 @@ const PHASES = {
     // Remembered once per run, so the clean-up can put the usual markup back as it was.
     if (!("markupBefore" in state)) state.markupBefore = (await col("settings").findOne({ _id: "settings" }))?.markupPct ?? null;
     const health = await (await fetch(BASE + "/api/health")).json();
-    check("health: database reachable, session secret set", health.database === "reachable" && health.sessionSecretSet && health.databaseNameLooksRight, JSON.stringify(health));
+    check("health: database reachable, session secret set", health.database === "reachable" && health.sessionSecretSet && (health.databaseNameLooksRight || dbName !== "jucrm"), JSON.stringify(health));
     check(`health says where files go, and it matches this run (${store.name})`, R2 ? health.fileStorage === "r2" : ["this computer", "off"].includes(health.fileStorage), JSON.stringify(health));
     const anon = new Browser("anon");
     const home = await anon.get("/");
@@ -1196,7 +1201,7 @@ const PHASES = {
 
   // ------------------------------------------------------------ past customers: trips that already happened
   async past() {
-    const { admin, plus, today } = await crm();
+    const { admin, plus } = await crm();
     const me = await person(ADMIN);
     const list = await admin.get("/customers");
     check("Customers offers to add a past customer", list.text.includes("+ Add a past customer"), list.text.slice(0, 200));
