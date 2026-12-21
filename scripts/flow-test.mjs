@@ -1113,6 +1113,8 @@ const PHASES = {
 
   async team3() {
     const { admin, staff, me, other, section, iPage, tPage, inq, tasks, activity } = await teamwork();
+    // Phase team1 left it with the other person; a run cut short may not have. Start from there.
+    await col("inquiries").updateOne({ _id: (await inq())._id }, { $set: { ownerId: other._id } });
     const wrote = await admin.submit(iPage, 'aria-label="Note"', { text: "They called while you were out: prefer trains to flights.", forId: other._id }, "Add note");
     const note = (await activity()).at(-1);
     check("a note can be addressed to someone, and the history says it is not seen yet", note.kind === "note" && note.forId === other._id && !note.seenAt && wrote.text.includes("Note added for Test Staff.") && wrote.text.includes("For Test Staff, not seen yet"), wrote.text.slice(0, 200));
