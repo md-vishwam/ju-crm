@@ -65,6 +65,8 @@ Built so far: all of stage 1 (1 to 7), plus the supplier list. Next: the go-live
 5. **Sending.** A private link that shows the Journeys Unlimited file and the options, where the customer approves one option or asks for changes; and email from operations@journeysunlimited.au. The PDF is the file Pathik uploaded.
 6. **Follow-ups.** Due today, overdue, waiting on supplier, waiting on customer, with days waiting.
 7. **Team.** Who looks after each inquiry, handing over, tasks and notes for each other (asked for on 21 Dec 2026, with Apurva likely to join).
+8. **Past customers and trip money** (asked for on 22 and 23 Dec 2026). Customers have a first and a last name. A trip that has already happened can be added one by one and is kept as Travelled. Every Travelled trip records its money: the revenue (required; 0 when not known), what was paid to the supplier, and any commission (a minus number when Journeys Unlimited paid one out), each in its own currency. The AUD value uses the European Central Bank rate for the day the trip ended, or a rate typed over it, and is kept fixed once saved. Profit = revenue − supplier cost + commission.
+9. **Analytics** (admins only). Revenue, supplier cost, commission and profit for an Australian financial year (July to June) or all time: totals, two monthly charts, and tables by supplier and by destination. It says how many Travelled trips have no money recorded, and how many have revenue 0.
 
 Inquiry stages: New → Packages sent → With supplier → With customer → Itinerary agreed → Quote requested → Quote sent → Approved, or Lost with a reason. A hotel-only or group inquiry can skip straight to the quote.
 
