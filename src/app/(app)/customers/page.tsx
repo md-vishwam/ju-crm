@@ -14,16 +14,11 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Customers"
-        about="Everyone who has inquired or travelled with us. A customer is added with their first inquiry, or as a past customer."
+        about="Everyone who has inquired or travelled with us. New customers come in with their first inquiry (Follow-ups or Inquiries › + Add an inquiry)."
         actions={
-          <>
-            <Link href="/customers/past" className="btn-line">
-              + Add a past customer
-            </Link>
-            <Link href="/inquiries/new" className="btn">
-              + Add an inquiry
-            </Link>
-          </>
+          <Link href="/customers/past" className="btn">
+            + Add a past customer
+          </Link>
         }
       />
 

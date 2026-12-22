@@ -1206,7 +1206,7 @@ const PHASES = {
     const { admin, plus } = await crm();
     const me = await person(ADMIN);
     const list = await admin.get("/customers");
-    check("Customers offers to add a past customer", list.text.includes("+ Add a past customer"), list.text.slice(0, 200));
+    check("Customers offers to add a past customer, and no Add an inquiry button", list.text.includes("+ Add a past customer") && !list.html.includes(`href="/inquiries/new"`), list.text.slice(0, 200));
     const supplier = await col("suppliers").findOne({ name: /\(test\)$/, active: true });
     const trip = { name: "Test Past Example", phone: "", email: "test-past@example.invalid", destinations: "Rajasthan (past test)", dateFrom: plus(-200), dateTo: plus(-188), tripType: "holiday", adults: "2", children: "1", source: "referral", referredBy: "Asha (test)", paidAud: "8,400", supplierId: supplier?._id ?? "", notes: "Loved the palace hotels.", contactOn: plus(30) };
     const saved = await admin.submit("/customers/past", 'name="destinations"', trip, "Add past trip");
