@@ -131,7 +131,7 @@ How the team works (built 21 Dec 2026):
 - **Notes for someone:** a note in an inquiry's history can be addressed to one person. It shows on their Follow-ups under "Notes for you" until they press Seen, and the history shows whether it was seen.
 - **Follow-ups shows your own work first:** your inquiries, anything nobody looks after, your tasks, notes for you, and tasks you gave others. "Everyone's" shows the whole team, saying who looks after what. The Inquiries list can be filtered by who looks after them.
 - **No emails for any of this** (Maulik's choice): it all shows on Follow-ups. A customer's answer on their link is emailed to the person looking after the inquiry (everyone, if nobody is).
-- **New people** (Apurva) are added under Admin › People. Staff can do all the customer work; only admins see People, Emails, Backups and Settings. Someone invited can be given work before they first sign in.
+- **New people** (Apurva) are added under Admin › People. Staff can do all the customer work; only admins see People, Backups and Settings. Someone invited can be given work before they first sign in.
 - **Website inquiries** go to one person chosen in Settings (Maulik for now, his choice, so he sees how it goes).
 
 How the website form works (built 21 Dec 2026):
@@ -181,7 +181,7 @@ Group departures as their own thing: one itinerary, one price, many customers.
 - Repo `md-vishwam/ju-crm`. Pushing `main` deploys on Vercel. Live address: customers.journeysunlimited.au.
 - Database `jucrm` on its own MongoDB Atlas cluster (project and cluster separate from ju-tap's), in Sydney. Network access is open to all addresses, which Vercel needs, so the database password is the only lock.
 - Work happens on a branch. `main` is the live site: merge only what has passed the tests.
-- Email through Resend from operations@journeysunlimited.au. Every email is logged; ones that did not go out are kept in full under Admin › Emails.
+- Email through Resend from operations@journeysunlimited.au. Every email is logged in the database's outbox. There is no Emails screen (removed 22 Dec 2026 at Maulik's request): a failed email raises a problem alert.
 - Problem alerts by email to maulik@journeysunlimited.au (Settings › Problem alerts).
 - Files and backups live in a private Cloudflare R2 bucket (chosen 19 Dec 2026 over Vercel's storage: more free room, and the files and backups sit outside Vercel). Nothing in it has a public address. Nightly backup under `backups/`, kept 35 days. Two buckets, each with its own key: `ju-crm-dev` for Maulik's Mac and testing, and one for the live site.
 - Screen text is plain, with no jargon.

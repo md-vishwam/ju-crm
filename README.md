@@ -18,7 +18,7 @@ sign-ins. The build plan is in `SPEC.md`.
    named in `SEED_STAFF`, and prints a one-time link for each to choose a password.
 4. `npm run dev`, then open http://localhost:3000
 
-With no `RESEND_API_KEY` nothing is emailed: each email is kept under Admin › Emails, and the
+With no `RESEND_API_KEY` nothing is emailed: each email is kept in the database's outbox, and the
 sign-in code is printed in the terminal where `npm run dev` is running.
 
 ## Checks
@@ -59,7 +59,7 @@ RESEND_API_KEY=re_made_up npm run test:flow -- y
 | People (`/admin/people`) | Done: an admin adds a person, who chooses a password from an emailed link. Send the invitation again, change role, remove access or give it back. Nobody can sign up. |
 | Passwords | Done: forgot and reset by emailed link, change password (`/account`). A new password signs the person out everywhere else. |
 | Rate limits | Done: sign-in, sign-in codes, password reset and change. Kept in MongoDB, so they hold across servers. |
-| Emails (Resend) | Done: invitation, password reset, sign-in code. Every email is logged under `/admin/emails`. |
+| Emails (Resend) | Done: invitation, password reset, sign-in code. Every email is logged in the database's outbox (there is no screen for it, by choice). |
 | Problem alerts | Done: an email when an email doesn't go out, a page or action fails on the server, or the nightly check fails. At most one per problem every 6 hours and 12 a day, live site only. Recipients under `/admin/settings`. |
 | Nightly backup (`/admin/backups`) | Done: Vercel Cron (`vercel.json`, about 3am Sydney) calls `/api/cron/nightly` with `CRON_SECRET`. Saves every collection except rate limits and tokens to the private Cloudflare R2 bucket (`backups/`), kept 35 days: each run removes older ones. Back up now and download from the screen. |
 | Private files (`src/lib/files.ts`, `src/lib/file-types.ts`) | Done: files go to a private Cloudflare R2 bucket (`src/lib/r2.ts`; settings `R2_BUCKET_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), or to `.data/files` on a computer with no bucket set. Nothing has a public address. The type is judged from the file's first bytes. `/api/health` says where files go (`fileStorage`). |

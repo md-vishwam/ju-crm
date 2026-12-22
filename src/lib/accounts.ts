@@ -153,8 +153,3 @@ export async function resendInvite(userId: string): Promise<void> {
   const token = await issueToken("invite", user._id);
   await sendEmail({ kind: "invite", to: user.email, ...inviteEmail(user.name, `${await appUrl()}/reset?token=${token}`) });
 }
-
-export async function recentEmails(limit = 100) {
-  const { outbox } = await collections();
-  return outbox.find().sort({ createdAt: -1 }).limit(limit).toArray();
-}

@@ -7,7 +7,7 @@ import type { OutboxDoc } from "./types";
 
 /**
  * Email through Resend (https://resend.com) when RESEND_API_KEY is set. Without a key nothing is
- * sent: the email is kept in the outbox (Admin › Emails) so flows can be tested on a computer
+ * sent: the email is kept in the outbox (the outbox, in the database) so flows can be tested on a computer
  * without a key. Every email is logged in the outbox; bodies are kept only for ones that did not go out.
  */
 export interface Email {
@@ -47,14 +47,14 @@ export async function sendEmail(e: Email): Promise<OutboxDoc["status"]> {
     if (!res.ok) {
       // Keep the body, so admin can still pass on a link that did not go out.
       await outbox.insertOne({ ...base, status: "failed", error: String(json.message ?? res.status).slice(0, 300), html: e.html, text: e.text });
-      await alert("email", "An email did not go out", [`Resend refused a ${e.kind} email (HTTP ${res.status}): ${String(json.message ?? "").slice(0, 200)}`, "It is kept under Admin › Emails so you can pass the link on by hand."]);
+      await alert("email", "An email did not go out", [`Resend refused a ${e.kind} email (HTTP ${res.status}): ${String(json.message ?? "").slice(0, 200)}`, "Check the email key in Vercel and the sending log in Resend. A customer's link can still be copied from the inquiry and sent by hand."]);
       return "failed";
     }
     await outbox.insertOne({ ...base, status: "sent", providerId: json.id });
     return "sent";
   } catch (err) {
     await outbox.insertOne({ ...base, status: "failed", error: (err as Error).message.slice(0, 300), html: e.html, text: e.text });
-    await alert("email", "An email did not go out", [`Sending a ${e.kind} email failed: ${(err as Error).message.slice(0, 200)}`, "It is kept under Admin › Emails so you can pass the link on by hand."]);
+    await alert("email", "An email did not go out", [`Sending a ${e.kind} email failed: ${(err as Error).message.slice(0, 200)}`, "Check the email key in Vercel and the sending log in Resend. A customer's link can still be copied from the inquiry and sent by hand."]);
     return "failed";
   }
 }

@@ -26,6 +26,32 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
       </div>
       <Notes note={one(sp.note)} error={one(sp.error)} />
 
+      {/* Shut until pressed, like the other add buttons. */}
+      <details id="add">
+        <summary className="btn w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden">+ Add a person</summary>
+        <section className="mt-3 rounded-2xl border border-line bg-card p-5">
+          <h2 className="font-display text-xl text-navy">Add a person</h2>
+          <form action={inviteAction} className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_1fr_9rem_auto]">
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              Name
+              <input className="field" name="name" required minLength={2} maxLength={120} autoComplete="off" />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              Email
+              <input className="field" type="email" name="email" required maxLength={200} autoComplete="off" />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              Role
+              <select className="field" name="role" defaultValue="staff">
+                <option value="staff">Staff</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+            <PendingButton pendingLabel="Sending…">Send invitation</PendingButton>
+          </form>
+        </section>
+      </details>
+
       <div className="overflow-x-auto rounded-2xl border border-line bg-card">
         <table className="w-full text-left text-sm">
           <thead className="bg-navy text-sand">
@@ -95,27 +121,6 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         </table>
       </div>
 
-      <section className="rounded-2xl border border-line bg-card p-5">
-        <h2 className="font-display text-xl text-navy">Add a person</h2>
-        <form action={inviteAction} className="mt-3 grid items-end gap-3 sm:grid-cols-[1fr_1fr_9rem_auto]">
-          <label className="flex flex-col gap-1 text-xs text-muted">
-            Name
-            <input className="field" name="name" required minLength={2} maxLength={120} autoComplete="off" />
-          </label>
-          <label className="flex flex-col gap-1 text-xs text-muted">
-            Email
-            <input className="field" type="email" name="email" required maxLength={200} autoComplete="off" />
-          </label>
-          <label className="flex flex-col gap-1 text-xs text-muted">
-            Role
-            <select className="field" name="role" defaultValue="staff">
-              <option value="staff">Staff</option>
-              <option value="admin">Admin</option>
-            </select>
-          </label>
-          <PendingButton pendingLabel="Sending…">Send invitation</PendingButton>
-        </form>
-      </section>
     </div>
   );
 }

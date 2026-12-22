@@ -20,6 +20,20 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
       </div>
       <Notes note={one(sp.note)} error={one(sp.error)} />
 
+      {/* Shut until pressed, like the other add buttons. */}
+      <details id="add">
+        <summary className="btn w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden">+ Add a supplier</summary>
+        <section className="mt-3 rounded-2xl border border-line bg-card p-5">
+          <h2 className="font-display text-xl text-navy">Add a supplier</h2>
+          <form action={addSupplierAction} className="mt-3 flex flex-col gap-4">
+            <SupplierFields />
+            <div>
+              <PendingButton pendingLabel="Adding…">Add supplier</PendingButton>
+            </div>
+          </form>
+        </section>
+      </details>
+
       <form className="flex flex-wrap items-center gap-2" action="/suppliers">
         <input className="field w-full max-w-sm" type="search" name="q" defaultValue={q} placeholder="Search by name, country or place" aria-label="Search suppliers" />
         <button className="btn-line">Search</button>
@@ -31,7 +45,7 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
       </form>
 
       {rows.length === 0 ? (
-        <p className="rounded-2xl border border-line bg-card p-6 text-sm text-muted">{q ? `No supplier matches "${q}".` : "No suppliers yet. Add the first one below."}</p>
+        <p className="rounded-2xl border border-line bg-card p-6 text-sm text-muted">{q ? `No supplier matches "${q}".` : "No suppliers yet. Add the first one with the button above."}</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-card">
           <table className="w-full text-left text-sm">
@@ -67,16 +81,6 @@ export default async function SuppliersPage({ searchParams }: { searchParams: Pr
           </table>
         </div>
       )}
-
-      <section className="rounded-2xl border border-line bg-card p-5">
-        <h2 className="font-display text-xl text-navy">Add a supplier</h2>
-        <form action={addSupplierAction} className="mt-3 flex flex-col gap-4">
-          <SupplierFields />
-          <div>
-            <PendingButton pendingLabel="Adding…">Add supplier</PendingButton>
-          </div>
-        </form>
-      </section>
     </div>
   );
 }
