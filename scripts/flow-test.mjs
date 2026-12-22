@@ -1268,6 +1268,7 @@ const PHASES = {
     const staff = new Browser("staff");
     if ((await staff.get("/")).path !== "/") await signIn(staff, STAFF, state.pw.staff);
     // An earlier phase makes the test staff person an admin; make them staff just for this check.
+    if (!(await person(STAFF))) throw new Error("phase past needs the test staff person: run phase b before it");
     const was = (await person(STAFF)).role;
     await col("users").updateOne({ email: STAFF }, { $set: { role: "staff" } });
     try {
