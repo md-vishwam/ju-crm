@@ -1044,12 +1044,9 @@ const PHASES = {
   //   RESEND_API_KEY=re_made_up ... next start, and RESEND_API_KEY=re_made_up node scripts/flow-test.mjs y
   async y() {
     if (!process.env.RESEND_API_KEY) throw new Error("Phase y needs a made-up RESEND_API_KEY, to see what happens when the email service refuses.");
-    // With a made-up key the sign-in code email is refused too. The code is still kept under Admin › Emails, so use it from there.
-    const early = new Browser("admin");
-    if ((await early.get("/")).path !== "/") {
-      await early.submit("/login", 'name="password"', { email: ADMIN, password: state.adminPw });
-      await early.submit("/login/code", 'name="code"', { code: codeOf(await lastEmail(ADMIN, "signin_code")) });
-    }
+    // With a made-up key a sign-in code email is refused and its record hides the code, so this
+    // phase uses the admin sign-in left by phase a (run it after a).
+    if ((await new Browser("admin").get("/")).path !== "/") throw new Error("Phase y needs the admin signed in: run phase a first, without the made-up key.");
     const { admin, add } = await crm();
     await add({ name: "Test Email Example", phone: "0491 570 159", email: "test-email@example.invalid", destinations: "Bhutan (test)" });
     const customer = await col("customers").findOne({ phoneKey: "61491570159" });
@@ -1063,8 +1060,8 @@ const PHASES = {
     const v = await col("versions").findOne({ inquiryId: first._id });
     const mail = await col("outbox").find({ kind: "customer_link" }).sort({ createdAt: -1 }).limit(1).next();
     check(
-      "when the email service refuses, the CRM says so, marks nothing as sent, and keeps the email so the link can be passed on by hand",
-      refused.text.includes("The email did not go out, so nothing was marked as sent.") && v.status === "draft" && !v.sentOn && mail?.status === "failed" && mail.to === "test-email@example.invalid" && mail.subject === "Your itinerary from Journeys Unlimited: Bhutan, 7 nights" && mail.text.includes("Here it is.") && /\/c\/[0-9a-f]{24}\/[A-Za-z0-9_-]{43}/.test(mail.text),
+      "when the email service refuses, the CRM says so and marks nothing as sent; the record keeps who and why, never the message or the link",
+      refused.text.includes("The email did not go out, so nothing was marked as sent.") && v.status === "draft" && !v.sentOn && mail?.status === "failed" && mail.to === "test-email@example.invalid" && mail.subject === "Your itinerary from Journeys Unlimited: Bhutan, 7 nights" && !!mail.error && !mail.text && !mail.html && !JSON.stringify(mail).includes("/c/"),
       `${refused.text.slice(0, 200)} ${v.status} ${mail?.status} ${mail?.subject}`,
     );
   },

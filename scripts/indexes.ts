@@ -9,6 +9,8 @@ async function main() {
   await c.tokens.createIndex({ userId: 1, type: 1 });
   await c.rateLimits.createIndex({ resetAt: 1 }, { expireAfterSeconds: 0 });
   await c.outbox.createIndex({ createdAt: -1 });
+  // The outbox is a 90-day audit record: the database deletes older entries by itself.
+  await c.outbox.createIndex({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600, name: "outbox_keep_90_days" });
   // Customers are matched on phone and email; neither is unique, because families share them.
   await c.customers.createIndex({ phoneKey: 1 }, { sparse: true });
   await c.customers.createIndex({ email: 1 }, { sparse: true });

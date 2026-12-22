@@ -50,11 +50,11 @@ export const resetEmail = (name: string, url: string) => ({
 });
 
 export const inviteEmail = (name: string, url: string) => ({
-  subject: `You're invited to the ${APP}`,
+  subject: `You're invited to ${APP}`,
   ...layout({
     brand: JU,
     heading: "Set up your account",
-    lines: [`Hi ${name || "there"},`, `You have been given access to the ${APP}. Choose a password to sign in. The link works once, for 7 days.`],
+    lines: [`Hi ${name || "there"},`, `You have been given access to ${APP}. Choose a password to sign in. The link works once, for 7 days.`],
     button: { label: "Choose a password", url },
     after: ["Each time you sign in, we also email you a 6-digit code."],
     footer: FOOTER,
@@ -66,7 +66,7 @@ export const signinCodeEmail = (name: string, code: string) => ({
   ...layout({
     brand: JU,
     heading: "Your sign-in code",
-    lines: [`Hi ${name || "there"},`, `Enter this code to finish signing in to the ${APP}. It works once, for 10 minutes.`, code],
+    lines: [`Hi ${name || "there"},`, `Enter this code to finish signing in to ${APP}. It works once, for 10 minutes.`, code],
     after: ["If you did not just sign in, someone has your password: change it now from your account page."],
     footer: FOOTER,
   }),

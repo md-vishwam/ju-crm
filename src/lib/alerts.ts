@@ -95,7 +95,7 @@ export async function alert(kind: string, subject: string, lines: string[], opts
     try {
       const { outbox } = await collections();
       for (const t of to)
-        await outbox.insertOne({ _id: randomBytes(12).toString("hex"), kind: `alert_${kind}`, to: t, subject: `[ju-crm] ${subject}`, createdAt: new Date(), status: ok ? "sent" : "failed", ...(ok ? {} : { text, html }) });
+        await outbox.insertOne({ _id: randomBytes(12).toString("hex"), kind: `alert_${kind}`, to: t, subject: `[ju-crm] ${subject}`, createdAt: new Date(), status: ok ? "sent" : "failed", ...(ok ? {} : { error: refused }) });
     } catch {
       // Logging the alert is a nice-to-have.
     }
