@@ -1267,8 +1267,15 @@ const PHASES = {
     );
     const staff = new Browser("staff");
     if ((await staff.get("/")).path !== "/") await signIn(staff, STAFF, state.pw.staff);
-    const blocked = await staff.get("/analytics");
-    check("staff see no Analytics link and are turned away from it", blocked.path === "/" && !blocked.html.includes('href="/analytics"') && an.html.includes('href="/analytics"'), blocked.path);
+    // An earlier phase makes the test staff person an admin; make them staff just for this check.
+    const was = (await person(STAFF)).role;
+    await col("users").updateOne({ email: STAFF }, { $set: { role: "staff" } });
+    try {
+      const blocked = await staff.get("/analytics");
+      check("staff see no Analytics link and are turned away from it", blocked.path === "/" && !blocked.html.includes('href="/analytics"') && an.html.includes('href="/analytics"'), blocked.path);
+    } finally {
+      await col("users").updateOne({ email: STAFF }, { $set: { role: was } });
+    }
   },
 
   // ------------------------------------------------------------ change password
