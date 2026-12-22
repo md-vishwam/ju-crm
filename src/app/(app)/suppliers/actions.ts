@@ -39,7 +39,7 @@ async function run(back: string, fn: () => Promise<{ to: string; note: string }>
 
 export async function addSupplierAction(f: FormData) {
   const user = await requireUser();
-  return run("/suppliers", async () => {
+  return run("/suppliers/new", async () => {
     const input = read(f);
     const id = await createSupplier(user, input);
     return { to: `/suppliers/${id}`, note: `${input.name} added.` };

@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { InquiryForm } from "@/components/inquiry-form";
 import { one } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { loadCustomer } from "@/lib/customers";
 import { addDays, sydneyDay } from "@/lib/inquiry-rules";
@@ -15,13 +15,11 @@ export default async function NewInquiryPage({ searchParams }: { searchParams: P
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-5">
-      <div>
-        <Link href={customer ? `/customers/${customer._id}` : "/inquiries"} className="text-sm text-muted underline">
-          ← {customer ? customer.name : "Inquiries"}
-        </Link>
-        <h1 className="font-display text-3xl text-navy">Add an inquiry</h1>
-        <p className="mt-1 text-sm text-muted">Only the name, a way to reply and where they want to go are needed. Fill in the rest as you learn it.</p>
-      </div>
+      <PageHeader
+        back={customer ? { href: `/customers/${customer._id}`, label: customer.name } : { href: "/inquiries", label: "Inquiries" }}
+        title="Add an inquiry"
+        about="Only the name, a way to reply and where they want to go are needed. Fill in the rest as you learn it."
+      />
       <InquiryForm
         mode="new"
         customer={customer ? { id: customer._id, name: customer.name } : undefined}

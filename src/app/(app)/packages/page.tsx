@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Notes, one } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { FILE_KIND } from "@/lib/file-types";
 import { contentsText, nightsText } from "@/lib/package-rules";
@@ -13,15 +14,15 @@ export default async function PackagesPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl text-navy">Packages</h1>
-          <p className="mt-1 text-sm text-muted">Ready-made itineraries to send when someone asks about a place. No prices.</p>
-        </div>
-        <Link href="/packages/new" className="btn">
-          + Add a package
-        </Link>
-      </div>
+      <PageHeader
+        title="Packages"
+        about="Ready-made itineraries to send when someone asks about a place. No prices."
+        actions={
+          <Link href="/packages/new" className="btn">
+            + Add a package
+          </Link>
+        }
+      />
       <Notes note={one(sp.note)} error={one(sp.error)} />
 
       <form className="flex flex-wrap items-center gap-2" action="/packages">

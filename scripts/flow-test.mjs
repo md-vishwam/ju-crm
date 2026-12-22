@@ -379,7 +379,7 @@ const PHASES = {
     const adminHome = await admin.get("/admin");
     check("the Admin page lists People, Backups and Settings, and no Emails screen", ["/admin/people", "/admin/backups", "/admin/settings"].every((h) => adminHome.html.includes(`href="${h}"`)) && !adminHome.html.includes('href="/admin/emails"'), adminHome.text.slice(0, 200));
     const people = await admin.get("/admin/people");
-    check("on People, adding a person is a button that opens the form", /<details id="add"><summary[^>]*>\+ Add a person<\/summary>/.test(people.html) && !/<details id="add" open/.test(people.html), people.text.slice(0, 200));
+    check("on People, adding a person is a header button that opens its own page", people.html.includes('href="/admin/people/new"') && people.text.includes("+ Add a person") && !people.html.includes('name="email"'), people.text.slice(0, 200));
     check("the used code can't be used again", !(await col("tokens").findOne({ userId: me._id, type: "signin", usedAt: { $exists: false } })));
   },
 
@@ -388,12 +388,12 @@ const PHASES = {
     const admin = new Browser("admin");
     const people = await admin.get("/admin/people");
     check("People lists you, marked (you), with no way to remove yourself", people.text.includes("Test Admin (you)") && !people.html.includes("Remove access"), people.text.slice(0, 300));
-    const bad = await admin.submit("/admin/people", 'name="email"', { name: "X", email: "not-an-email", role: "staff" });
+    const bad = await admin.submit("/admin/people/new", 'name="email"', { name: "X", email: "not-an-email", role: "staff" });
     check("adding a person with a bad email is refused", bad.text.includes("Check the form"), bad.path);
-    const inv = await admin.submit("/admin/people", 'name="email"', { name: "Test Staff", email: "Test-Staff@Example.invalid", role: "staff" });
+    const inv = await admin.submit("/admin/people/new", 'name="email"', { name: "Test Staff", email: "Test-Staff@Example.invalid", role: "staff" });
     const staffDoc = await person(STAFF);
     check("adding a person sends an invitation; the email is stored in lower case", inv.text.includes("Invitation sent to " + STAFF) && staffDoc?.status === "invited" && staffDoc?.role === "staff", inv.text.slice(0, 300));
-    const dup = await admin.submit("/admin/people", 'name="email"', { name: "Test Staff", email: STAFF, role: "staff" });
+    const dup = await admin.submit("/admin/people/new", 'name="email"', { name: "Test Staff", email: STAFF, role: "staff" });
     check("the same email can't be added twice", dup.text.includes("already has an account"), dup.text.slice(0, 300));
     const invMail1 = await lastEmail(STAFF, "invite");
     const again = await admin.submit("/admin/people", "Send invitation again");
@@ -650,12 +650,12 @@ const PHASES = {
     const page = await admin.get("/suppliers");
     check("Suppliers opens, with the add form", page.text.includes("Add a supplier") && page.html.includes('href="/suppliers"'), page.text.slice(0, 200));
     const shut = await admin.get("/suppliers");
-    check("on Suppliers, adding one is a button that opens the form", /<details id="add"><summary[^>]*>\+ Add a supplier<\/summary>/.test(shut.html) && !/<details id="add" open/.test(shut.html), shut.text.slice(0, 200));
-    const badCurrency = await admin.submit("/suppliers", 'name="currency"', { ...base, currency: "RUPEES" });
+    check("on Suppliers, adding one is a header button that opens its own page", shut.html.includes('href="/suppliers/new"') && shut.text.includes("+ Add a supplier") && !shut.html.includes('name="currency"'), shut.text.slice(0, 200));
+    const badCurrency = await admin.submit("/suppliers/new", 'name="currency"', { ...base, currency: "RUPEES" });
     check("a currency that is not a three-letter code is refused", badCurrency.text.includes("three-letter code") && (await mine()).length === 0, badCurrency.text.slice(0, 200));
-    const badPhone = await admin.submit("/suppliers", 'name="currency"', { ...base, phone: "12" });
+    const badPhone = await admin.submit("/suppliers/new", 'name="currency"', { ...base, phone: "12" });
     check("a bad phone number is refused", badPhone.text.includes("That phone number doesn't look right.") && (await mine()).length === 0, badPhone.text.slice(0, 200));
-    const added = await admin.submit("/suppliers", 'name="currency"', base);
+    const added = await admin.submit("/suppliers/new", 'name="currency"', base);
     const [sup] = await mine();
     check("adding a supplier opens their page", added.path.startsWith(`/suppliers/${sup?._id}`) && added.text.includes("Test Kerala Partners (test) added."), added.path);
     check("the currency is stored in capitals, the phone with its country code, the email in lower case", sup?.currency === "INR" && sup?.phoneKey === "919876543210" && sup?.email === "test-supplier@example.invalid" && sup?.active === true && Object.values(sup).every((v) => v !== null), JSON.stringify(sup));
@@ -773,7 +773,7 @@ const PHASES = {
   // ------------------------------------------------------------ rounds: suppliers asked, versions for the customer (p to v in turn)
   async p() {
     const { admin, add } = await crm();
-    await admin.submit("/suppliers", 'name="currency"', { name: "Test Rounds Supplier (test)", country: "India", covers: "Karnataka, Kerala", currency: "INR" });
+    await admin.submit("/suppliers/new", 'name="currency"', { name: "Test Rounds Supplier (test)", country: "India", covers: "Karnataka, Kerala", currency: "INR" });
     await add({ name: "Test Rounds Example", phone: "0491 570 110", destinations: "Karnataka and Kerala (test)" });
     const { plus, section, supplier, iPage, inq, requests } = await rounds();
     const start = await admin.get(iPage);

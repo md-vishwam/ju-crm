@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 
 const SCREENS = [
@@ -12,10 +13,7 @@ export default async function AdminPage() {
   await requireUser("admin");
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-4">
-      <div>
-        <h1 className="font-display text-3xl text-navy">Admin</h1>
-        <p className="mt-1 text-sm text-muted">For admins only. Staff don&apos;t see this page.</p>
-      </div>
+      <PageHeader title="Admin" about="For admins only. Staff don't see this page." />
       <ul className="flex flex-col gap-2">
         {SCREENS.map((s) => (
           <li key={s.href}>

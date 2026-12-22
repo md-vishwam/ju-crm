@@ -13,13 +13,13 @@ const str = (f: FormData, k: string) => {
 const id = (f: FormData) => z.string().min(3).max(40).parse(str(f, "id"));
 
 /** Run an admin change, then come back to the page with a note or the problem. */
-async function run(fn: () => Promise<string>): Promise<never> {
+async function run(fn: () => Promise<string>, back = "/admin/people"): Promise<never> {
   let note: string;
   try {
     note = await fn();
   } catch (e) {
-    if (e instanceof AccountError) redirect(`/admin/people?error=${encodeURIComponent(e.message)}`);
-    if (e instanceof z.ZodError) redirect(`/admin/people?error=${encodeURIComponent("Check the form: a name and a real email address are needed.")}`);
+    if (e instanceof AccountError) redirect(`${back}?error=${encodeURIComponent(e.message)}`);
+    if (e instanceof z.ZodError) redirect(`${back}?error=${encodeURIComponent("Check the form: a name and a real email address are needed.")}`);
     throw e;
   }
   revalidatePath("/admin/people");
@@ -32,7 +32,7 @@ export async function inviteAction(f: FormData) {
     const input = InviteInput.parse({ name: str(f, "name"), email: str(f, "email"), role: str(f, "role") });
     await inviteUser(input);
     return `Invitation sent to ${input.email.toLowerCase()}. The link works for 7 days.`;
-  });
+  }, "/admin/people/new");
 }
 
 export async function resendInviteAction(f: FormData) {

@@ -9,6 +9,8 @@ sign-ins. The build plan is in `SPEC.md`.
 - Stack: Next.js 16 (App Router), TypeScript, Tailwind v4, MongoDB, zod, vitest
 - Deploys: pushing `main` deploys on Vercel
 
+How screens look and work: see `DESIGN.md`.
+
 ## Run it on your computer
 
 1. Put the settings in a file called `crm.env.local` (or `.env`) in this folder. `.env.example` lists

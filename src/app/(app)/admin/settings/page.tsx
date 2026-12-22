@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { saveSettingsAction, testAlertAction } from "./actions";
 import { Notes, one, sydney } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { collections } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
@@ -14,15 +15,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
   return (
     <form action={saveSettingsAction} className="mx-auto flex w-full max-w-2xl flex-col gap-5">
-      <div>
-        <h1 className="font-display text-3xl text-navy">Settings</h1>
-        {s.updatedAt && (
-          <p className="mt-1 text-sm text-muted">
-            Last saved {sydney(s.updatedAt)}
-            {by ? ` by ${by.name}` : ""}.
-          </p>
-        )}
-      </div>
+      <PageHeader back={{ href: "/admin", label: "Admin" }} title="Settings" about={s.updatedAt ? `Last saved ${sydney(s.updatedAt)}${by ? ` by ${by.name}` : ""}.` : undefined} />
       <Notes note={one(sp.note)} error={one(sp.error)} />
 
       <section className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">

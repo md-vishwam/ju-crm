@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Notes, one, sydney } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { FILE_KIND, fileSizeText, opensInBrowser } from "@/lib/file-types";
 import { nightsText } from "@/lib/package-rules";
@@ -15,21 +16,21 @@ export default async function PackagePage({ params, searchParams }: { params: Pr
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <Link href="/packages" className="text-sm text-muted underline">
-          ← Packages
-        </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-display text-3xl text-navy">{p.name}</h1>
-          {!p.active && <span className="pill bg-slate-200 text-slate-700">No longer offered</span>}
-          <Link href={`/packages/${p._id}/edit`} className="btn-line ml-auto">
+      <PageHeader
+        back={{ href: "/packages", label: "Packages" }}
+        title={p.name}
+        badge={!p.active && <span className="pill bg-slate-200 text-slate-700">No longer offered</span>}
+        about={
+          <>
+            {[p.destinations, nightsText(p.nights)].filter(Boolean).join(" · ")} · last changed {sydney(p.updatedAt, false)}
+          </>
+        }
+        actions={
+          <Link href={`/packages/${p._id}/edit`} className="btn-line">
             Edit
           </Link>
-        </div>
-        <p className="text-sm text-muted">
-          {[p.destinations, nightsText(p.nights)].filter(Boolean).join(" · ")} · last changed {sydney(p.updatedAt, false)}
-        </p>
-      </div>
+        }
+      />
       <Notes note={one(sp.note)} error={one(sp.error)} />
 
       {p.file && (

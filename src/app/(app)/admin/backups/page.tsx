@@ -1,6 +1,7 @@
 import { backupNowAction } from "./actions";
 import { PendingButton } from "@/components/pending-button";
 import { one } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { backupsEnabled, listBackups } from "@/lib/backup";
 
@@ -16,13 +17,18 @@ export default async function BackupsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="font-display text-3xl text-navy">Backups</h1>
-        <p className="mt-1 text-sm text-muted">
-          Every night at about 3am Sydney time, a copy of everything in JU Customers is saved to private storage and kept for 35 days. Uploaded files are stored separately and are
-          not in the copy. If a backup fails, the problem-alert email says so.
-        </p>
-      </div>
+      <PageHeader
+        back={{ href: "/admin", label: "Admin" }}
+        title="Backups"
+        about="Every night at about 3am Sydney time, a copy of everything in JU Customers is saved to private storage and kept for 35 days. Uploaded files are stored separately and are not in the copy. If a backup fails, the problem-alert email says so."
+        actions={
+          enabled ? (
+            <form action={backupNowAction}>
+              <PendingButton pendingLabel="Backing up…">Back up now</PendingButton>
+            </form>
+          ) : undefined
+        }
+      />
       {one(sp.note) && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{one(sp.note)}</p>}
       {one(sp.error) && (
         <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -37,11 +43,6 @@ export default async function BackupsPage({ searchParams }: { searchParams: Prom
         </p>
       ) : (
         <>
-          <form action={backupNowAction}>
-            <PendingButton className="btn-line" pendingLabel="Backing up…">
-              Back up now
-            </PendingButton>
-          </form>
           <div className="overflow-x-auto rounded-2xl border border-line bg-card">
             <table className="w-full text-left text-sm">
               <thead className="bg-navy text-sand">

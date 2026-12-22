@@ -7,6 +7,7 @@ import { PersonOptions } from "@/components/team";
 import { InquiryLine } from "@/components/inquiry-row";
 import { PendingButton } from "@/components/pending-button";
 import { Notes, one, sydney } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { normalisePhone, whatsappLink } from "@/lib/contact";
 import { staffLink } from "@/lib/customer-link";
@@ -106,22 +107,22 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <Link href="/inquiries" className="text-sm text-muted underline">
-          ← Inquiries
-        </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-display text-3xl text-navy">{i.destinations}</h1>
-          <span className={`pill ${stage.className}`}>{stage.label}</span>
-          <Link href={`/inquiries/${i._id}/edit`} className="btn-line ml-auto">
+      <PageHeader
+        back={{ href: "/inquiries", label: "Inquiries" }}
+        title={i.destinations}
+        badge={<span className={`pill ${stage.className}`}>{stage.label}</span>}
+        about={
+          <>
+            {i.inquiryNo} · added {sydney(i.createdAt)} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(i, team)}
+            {open && ` · ${waiting === "us" ? "your move" : waiting === "supplier" ? "waiting on supplier" : "waiting on customer"} ${days === 0 ? "since today" : `for ${daysText(days)}`}`}
+          </>
+        }
+        actions={
+          <Link href={`/inquiries/${i._id}/edit`} className="btn-line">
             Edit
           </Link>
-        </div>
-        <p className="text-sm text-muted">
-          {i.inquiryNo} · added {sydney(i.createdAt)} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(i, team)}
-          {open && ` · ${waiting === "us" ? "your move" : waiting === "supplier" ? "waiting on supplier" : "waiting on customer"} ${days === 0 ? "since today" : `for ${daysText(days)}`}`}
-        </p>
-      </div>
+        }
+      />
 
       <Notes note={one(sp.note)} error={one(sp.error)} />
 

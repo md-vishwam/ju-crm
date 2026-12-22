@@ -5,6 +5,7 @@ import { PersonOptions, TaskLine } from "@/components/team";
 import { InquiryLine } from "@/components/inquiry-row";
 import { PendingButton } from "@/components/pending-button";
 import { Notes, one, sydney } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { normalisePhone, whatsappLink } from "@/lib/contact";
 import { loadCustomer } from "@/lib/customers";
@@ -30,41 +31,41 @@ export default async function CustomerPage({ params, searchParams }: { params: P
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <Link href="/customers" className="text-sm text-muted underline">
-          ← Customers
-        </Link>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-3xl text-navy">{c.name}</h1>
-          <div className="ml-auto flex flex-wrap gap-2">
+      <PageHeader
+        back={{ href: "/customers", label: "Customers" }}
+        title={c.name}
+        about={
+          <>
+            Customer since {sydney(c.createdAt, false)}
+            {wa && (
+              <>
+                {" · "}
+                <a href={wa} target="_blank" rel="noreferrer" className="text-gold-ink underline">
+                  Open WhatsApp
+                </a>
+              </>
+            )}
+            {c.email && (
+              <>
+                {" · "}
+                <a href={`mailto:${c.email}`} className="text-gold-ink underline">
+                  Email
+                </a>
+              </>
+            )}
+          </>
+        }
+        actions={
+          <>
             <Link href={`/customers/past?customer=${c._id}`} className="btn-line">
               + Add a past trip
             </Link>
             <Link href={`/inquiries/new?customer=${c._id}`} className="btn">
               + Add an inquiry
             </Link>
-          </div>
-        </div>
-        <p className="text-sm text-muted">
-          Customer since {sydney(c.createdAt, false)}
-          {wa && (
-            <>
-              {" · "}
-              <a href={wa} target="_blank" rel="noreferrer" className="text-gold-ink underline">
-                Open WhatsApp
-              </a>
-            </>
-          )}
-          {c.email && (
-            <>
-              {" · "}
-              <a href={`mailto:${c.email}`} className="text-gold-ink underline">
-                Email
-              </a>
-            </>
-          )}
-        </p>
-      </div>
+          </>
+        }
+      />
 
       <Notes note={one(sp.note)} error={one(sp.error)} />
 

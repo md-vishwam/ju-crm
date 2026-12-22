@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { InquiryLine } from "@/components/inquiry-row";
 import { one, withParams } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { listInquiries, TABS } from "@/lib/inquiries";
 import { STAGE, sydneyDay } from "@/lib/inquiry-rules";
@@ -27,15 +28,15 @@ export default async function InquiriesPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl text-navy">Inquiries</h1>
-          <p className="mt-1 text-sm text-muted">Every trip request, from the first message to an approved quote.</p>
-        </div>
-        <Link href="/inquiries/new" className="btn">
-          + Add an inquiry
-        </Link>
-      </div>
+      <PageHeader
+        title="Inquiries"
+        about="Every trip request, from the first message to an approved quote."
+        actions={
+          <Link href="/inquiries/new" className="btn">
+            + Add an inquiry
+          </Link>
+        }
+      />
 
       <form className="flex flex-wrap items-center gap-2" action="/inquiries">
         {tab.key !== "open" && <input type="hidden" name="tab" value={tab.key} />}

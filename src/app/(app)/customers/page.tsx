@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { one, sydney } from "@/components/ui";
+import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
 import { listCustomers } from "@/lib/customers";
 
@@ -11,20 +12,20 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-3xl text-navy">Customers</h1>
-          <p className="mt-1 text-sm text-muted">Everyone who has inquired or travelled with us. A customer is added with their first inquiry, or as a past customer.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/customers/past" className="btn-line">
-            + Add a past customer
-          </Link>
-          <Link href="/inquiries/new" className="btn">
-            + Add an inquiry
-          </Link>
-        </div>
-      </div>
+      <PageHeader
+        title="Customers"
+        about="Everyone who has inquired or travelled with us. A customer is added with their first inquiry, or as a past customer."
+        actions={
+          <>
+            <Link href="/customers/past" className="btn-line">
+              + Add a past customer
+            </Link>
+            <Link href="/inquiries/new" className="btn">
+              + Add an inquiry
+            </Link>
+          </>
+        }
+      />
 
       <form className="flex flex-wrap items-center gap-2" action="/customers">
         <input className="field w-full max-w-sm" type="search" name="q" defaultValue={q} placeholder="Search by name, phone or email" aria-label="Search customers" />
@@ -37,7 +38,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       </form>
 
       {rows.length === 0 ? (
-        <p className="rounded-2xl border border-line bg-card p-6 text-sm text-muted">{q ? `Nobody matches "${q}".` : "No customers yet. They appear here when you add an inquiry."}</p>
+        <p className="rounded-2xl border border-line bg-card p-6 text-sm text-muted">{q ? `Nobody matches "${q}".` : "No customers yet. They appear here when you add an inquiry or a past customer."}</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-card">
           <table className="w-full text-left text-sm">
