@@ -17,11 +17,11 @@ export async function readTripMoney(get: (key: string) => string, day: string, t
     let lookup: { rate: number; date: string } | null = null;
     // Ask the bank only when it is needed: another currency, an amount, and no rate typed.
     if (line.currency !== "AUD" && line.amount.trim() && (!line.rate.trim() || line.rateSource === "ecb")) lookup = await ecbRate(line.currency, day, today);
-    const r = readLine(field, line, { required: field === "revenue", signed: field === "commission", lookupRate: lookup?.rate, lookupDate: lookup?.date });
+    const r = readLine(field, line, { required: true, signed: field === "commission", lookupRate: lookup?.rate, lookupDate: lookup?.date });
     if (!r.ok) throw new CrmError(r.error);
     if (r.value) out[field] = r.value;
   }
-  return { revenue: out.revenue!, ...(out.cost ? { cost: out.cost } : {}), ...(out.commission ? { commission: out.commission } : {}) };
+  return { revenue: out.revenue!, cost: out.cost!, commission: out.commission! };
 }
 
 /** Saves a trip's money (and, when given, the supplier used), and writes it in the history. */

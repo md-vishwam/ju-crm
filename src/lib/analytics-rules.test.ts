@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { fyLabel, fyOf, marginPct, monthsOf, summarise, type TripFigures } from "./analytics-rules";
 
 const aud = (n: number) => ({ amount: n, currency: "AUD", rate: 1, rateSource: "same" as const, aud: n });
-const trip = (day: string, revenue: number, cost?: number, commission?: number, supplierName?: string, destinations = "Kerala"): TripFigures => ({
+const trip = (day: string, revenue: number, cost = 0, commission = 0, supplierName?: string, destinations = "Kerala"): TripFigures => ({
   day,
   destinations,
   supplierName,
-  money: { revenue: aud(revenue), ...(cost !== undefined ? { cost: aud(cost) } : {}), ...(commission !== undefined ? { commission: aud(commission) } : {}) },
+  money: { revenue: aud(revenue), cost: aud(cost), commission: aud(commission) },
 });
 
 describe("financial years", () => {

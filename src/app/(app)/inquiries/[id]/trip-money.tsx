@@ -35,7 +35,7 @@ export function TripMoneyBox({ i, suppliers, today }: { i: InquiryDoc; suppliers
           {i.supplierName && <p className="text-xs text-muted">Supplier: {i.supplierName}</p>}
         </dl>
       ) : (
-        <p className="mt-1 text-sm text-muted">Not recorded yet. Add what the customer paid, what the supplier was paid and any commission, so the trip counts in Analytics.</p>
+        <p className="mt-1 text-sm text-muted">Not recorded yet. Add what the customer paid, what the supplier was paid and the commission (0 is fine), so the trip counts in Analytics.</p>
       )}
       <details className="mt-3" open={!m}>
         <summary className="cursor-pointer text-sm text-navy underline">{m ? "Change the trip money" : "Add the trip money"}</summary>

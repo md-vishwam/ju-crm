@@ -118,10 +118,10 @@ export interface TripAmount {
 export interface TripMoney {
   /** What the customer paid for the trip. 0 means not known. */
   revenue: TripAmount;
-  /** What Journeys Unlimited paid the supplier. */
-  cost?: TripAmount;
-  /** Commission earned (negative: paid out). */
-  commission?: TripAmount;
+  /** What Journeys Unlimited paid the supplier. 0 when nothing was paid. */
+  cost: TripAmount;
+  /** Commission earned (negative: paid out). 0 when there was none. */
+  commission: TripAmount;
   updatedAt: Date;
   updatedBy: string;
 }

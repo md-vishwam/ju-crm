@@ -147,10 +147,10 @@ export function TripMoneyFields({ day, start, costCurrency }: { day?: string; st
         start={start?.cost ?? (costCurrency ? { currency: costCurrency } : undefined)}
         suggestCurrency={costCurrency}
         signed={false}
-        required={false}
-        hint="What Journeys Unlimited paid the supplier for this trip."
+        required
+        hint="What Journeys Unlimited paid the supplier for this trip. Put 0 if nothing was paid."
       />
-      <MoneyLine field="commission" day={day} start={start?.commission} signed required={false} hint="Earned on the trip. Use a minus sign for commission paid out, like -200." />
+      <MoneyLine field="commission" day={day} start={start?.commission} signed required hint="Earned on the trip. Use a minus sign for commission paid out, like -200. Put 0 if there was none." />
     </div>
   );
 }

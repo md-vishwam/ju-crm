@@ -18,6 +18,11 @@ describe("trip money", () => {
     const zero = readLine("revenue", { amount: "0", currency: "AUD" }, { required: true, signed: false });
     expect(zero.ok && zero.value?.aud).toBe(0);
   });
+  it("needs every amount, with 0 as a real answer", () => {
+    expect(readLine("cost", { amount: " ", currency: "AUD" }, { required: true, signed: false })).toEqual({ ok: false, error: "What was paid to the supplier is needed. Put 0 if nothing was paid to a supplier." });
+    expect(readLine("commission", {}, { required: true, signed: true })).toEqual({ ok: false, error: "The commission is needed. Put 0 if there was none." });
+    expect(readLine("commission", { amount: "0", currency: "AUD" }, { required: true, signed: true })).toEqual({ ok: true, value: { amount: 0, currency: "AUD", rate: 1, rateSource: "same", aud: 0 } });
+  });
   it("lets only commission be negative", () => {
     expect(readLine("cost", { amount: "-5", currency: "AUD" }, { required: false, signed: false })).toEqual({ ok: false, error: "What was paid to the supplier can't be below 0." });
     const c = readLine("commission", { amount: "-250", currency: "AUD" }, { required: false, signed: true });

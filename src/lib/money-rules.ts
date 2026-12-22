@@ -50,6 +50,13 @@ export interface MoneyLine {
  * One amount from the form, or an error to show. `required` needs an amount; `signed` allows a
  * negative one. `lookup` gives the bank's rate when none was typed.
  */
+/** What to say when an amount is left empty. Every amount is needed: 0 is a real answer. */
+const MISSING_HINT: Record<MoneyField, string> = {
+  revenue: "Put 0 if you don't know it.",
+  cost: "Put 0 if nothing was paid to a supplier.",
+  commission: "Put 0 if there was none.",
+};
+
 export function readLine(
   field: MoneyField,
   line: MoneyLine,
@@ -57,7 +64,7 @@ export function readLine(
 ): { ok: true; value?: TripAmount } | { ok: false; error: string } {
   const label = field === "revenue" ? "The trip's revenue" : field === "cost" ? "What was paid to the supplier" : "The commission";
   const amount = readAmount(line.amount);
-  if (amount === undefined) return opts.required ? { ok: false, error: `${label} is needed. Put 0 if you don't know it.` } : { ok: true };
+  if (amount === undefined) return opts.required ? { ok: false, error: `${label} is needed. ${MISSING_HINT[field]}` } : { ok: true };
   if (Number.isNaN(amount)) return { ok: false, error: `${label} should be a number, like 8,400 or 8400.50.` };
   if (amount < 0 && !opts.signed) return { ok: false, error: `${label} can't be below 0.` };
   if (Math.abs(amount) > 100_000_000) return { ok: false, error: `${label} looks too big.` };
@@ -83,7 +90,7 @@ export function readLine(
 }
 
 /** Profit in AUD: revenue - supplier cost + commission. */
-export const profitAud = (m: Pick<TripMoney, "revenue" | "cost" | "commission">) => cents(m.revenue.aud - (m.cost?.aud ?? 0) + (m.commission?.aud ?? 0));
+export const profitAud = (m: Pick<TripMoney, "revenue" | "cost" | "commission">) => cents(m.revenue.aud - m.cost.aud + m.commission.aud);
 
 /** "INR 767,856 (AUD 13,193 at 58.2)" or "AUD 8,400". */
 export function amountLine(a: TripAmount): string {
@@ -94,7 +101,6 @@ export function amountLine(a: TripAmount): string {
 /** The history line when trip money is saved. */
 export function moneyHistory(m: Pick<TripMoney, "revenue" | "cost" | "commission">): string {
   const parts = [`revenue ${amountLine(m.revenue)}`];
-  if (m.cost) parts.push(`supplier ${amountLine(m.cost)}`);
-  if (m.commission) parts.push(`commission ${amountLine(m.commission)}`);
+  parts.push(`supplier ${amountLine(m.cost)}`, `commission ${amountLine(m.commission)}`);
   return `Trip money: ${parts.join(", ")}. Profit ${money(profitAud(m), "AUD")}.`;
 }
