@@ -51,9 +51,14 @@ export function WebForm({ stamp, today }: { stamp: string; today: string }) {
 
       <section className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-5">
         <h2 className="font-display text-xl text-navy">About you</h2>
-        <Field label="Your name">
-          <input className="field" name="name" required minLength={2} maxLength={120} autoComplete="name" defaultValue={v("name")} />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="First name">
+            <input className="field" name="firstName" required maxLength={60} autoComplete="given-name" defaultValue={v("firstName")} />
+          </Field>
+          <Field label="Last name">
+            <input className="field" name="lastName" maxLength={60} autoComplete="family-name" defaultValue={v("lastName")} />
+          </Field>
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Phone or WhatsApp" hint="With the country code if you are outside Australia.">
             <input className="field" type="tel" name="phone" maxLength={40} autoComplete="tel" defaultValue={v("phone")} />

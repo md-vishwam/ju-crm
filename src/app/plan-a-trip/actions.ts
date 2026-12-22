@@ -15,7 +15,7 @@ export interface WebFormState {
   values?: Record<string, string>;
 }
 
-const FIELDS = ["name", "phone", "email", "kind", "tripType", "destinations", "dateFrom", "dateTo", "datesNote", "departureCity", "flights", "adults", "children", "budgetAmount", "budgetPer", "message"] as const;
+const FIELDS = ["firstName", "lastName", "name", "phone", "email", "kind", "tripType", "destinations", "dateFrom", "dateTo", "datesNote", "departureCity", "flights", "adults", "children", "budgetAmount", "budgetPer", "message"] as const;
 
 /**
  * The website form. Nobody is signed in. Robots are turned away quietly: a hidden box people never

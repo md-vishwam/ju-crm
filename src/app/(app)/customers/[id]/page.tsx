@@ -11,6 +11,7 @@ import { normalisePhone, whatsappLink } from "@/lib/contact";
 import { loadCustomer } from "@/lib/customers";
 import { customerInquiries } from "@/lib/inquiries";
 import { ageNow, formatDay, isOpen, sydneyDay } from "@/lib/inquiry-rules";
+import { nameParts } from "@/lib/names";
 import { listTeam, openTasks } from "@/lib/team";
 import { ownerLabel } from "@/lib/team-rules";
 
@@ -28,6 +29,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
   const owners = [...new Set(openOnes.map((i) => ownerLabel(i, team)))];
   const phone = c.phoneKey && c.phone ? { key: c.phoneKey, display: c.phone } : c.phone ? normalisePhone(c.phone) : null;
   const wa = phone ? whatsappLink(phone) : null;
+  const [first, last] = nameParts(c);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
@@ -156,9 +158,13 @@ export default async function CustomerPage({ params, searchParams }: { params: P
           <h2 className="font-display text-xl text-navy">Details</h2>
           <form action={saveCustomerAction} className="mt-3 grid gap-4 sm:grid-cols-2">
             <input type="hidden" name="id" value={c._id} />
-            <label className="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
-              Name
-              <input className="field" name="name" defaultValue={c.name} required minLength={2} maxLength={120} autoComplete="off" />
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              First name
+              <input className="field" name="firstName" defaultValue={first} required maxLength={60} autoComplete="off" />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Last name
+              <input className="field" name="lastName" defaultValue={last} maxLength={60} autoComplete="off" />
             </label>
             <label className="flex flex-col gap-1 text-sm font-medium">
               Phone

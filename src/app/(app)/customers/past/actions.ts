@@ -8,6 +8,7 @@ import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } fro
 import { inquiryCounts } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
 import { addPastTrip, PastTripInput } from "@/lib/past-trips";
+import { readTripMoney } from "@/lib/trip-money";
 
 export interface PastFormState {
   n: number;
@@ -21,7 +22,7 @@ const str = (f: FormData, k: string) => {
   const v = f.get(k);
   return typeof v === "string" ? v : "";
 };
-const FIELDS = ["customerId", "name", "phone", "email", "destinations", "dateFrom", "dateTo", "tripType", "adults", "children", "source", "referredBy", "paidAud", "supplierId", "notes", "contactOn"];
+const FIELDS = ["customerId", "firstName", "lastName", "name", "phone", "email", "destinations", "dateFrom", "dateTo", "tripType", "adults", "children", "source", "referredBy", "supplierId", "notes", "contactOn", ...["revenue", "cost", "commission"].flatMap((m) => [`${m}Amount`, `${m}Currency`, `${m}Rate`, `${m}RateSource`, `${m}RateDate`])];
 
 /** Adds a past customer (or picks one on file) and their trip. */
 export async function savePastTripAction(prev: PastFormState, f: FormData): Promise<PastFormState> {
@@ -34,8 +35,10 @@ export async function savePastTripAction(prev: PastFormState, f: FormData): Prom
   let customerId = values.customerId;
   let goTo: string;
   try {
+    // The money is checked first, so nothing is saved when an amount or rate is wrong.
+    const money = await readTripMoney((k) => values[k] ?? "", trip.data.dateTo, sydneyDay(new Date()));
     if (!/^[0-9a-f]{24}$/.test(customerId)) {
-      const who = CustomerInput.safeParse({ name: values.name, phone: values.phone, email: values.email });
+      const who = CustomerInput.safeParse({ firstName: values.firstName, lastName: values.lastName, name: values.name, phone: values.phone, email: values.email });
       if (!who.success) return back({ error: who.error.issues[0]?.message ?? "Check the customer's details." });
       const contact = contactOf(who.data);
       const same = contact.phoneKey || contact.email ? await findByContact(contact) : [];
@@ -49,7 +52,7 @@ export async function savePastTripAction(prev: PastFormState, f: FormData): Prom
         customerId = await createCustomer(user, who.data);
       }
     }
-    await addPastTrip(user, customerId, trip.data, sydneyDay(new Date()));
+    await addPastTrip(user, customerId, trip.data, money, sydneyDay(new Date()));
     goTo = `/customers/${customerId}?note=${encodeURIComponent("Past trip added.")}`;
   } catch (e) {
     if (e instanceof CrmError) return back({ error: e.message });

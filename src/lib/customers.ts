@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { Filter } from "mongodb";
 import { z } from "zod";
 import { normaliseEmail, normalisePhone } from "./contact";
+import { fullName, splitName } from "./names";
 import { collections } from "./db";
 import { isOpen } from "./inquiry-rules";
 import type { Session } from "./session";
@@ -14,13 +15,31 @@ export class CrmError extends Error {}
 export const newId = () => randomBytes(12).toString("hex");
 const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
-export const CustomerInput = z.object({
-  name: z.string().trim().min(2, "Enter the customer's name.").max(120),
-  phone: z.preprocess(blank, z.string().trim().max(40).optional()),
-  email: z.preprocess(blank, z.email("That email address doesn't look right.").max(200).optional()),
-  suburb: z.preprocess(blank, z.string().trim().max(120).optional()),
-  notes: z.preprocess(blank, z.string().trim().max(2000).optional()),
-});
+/**
+ * A customer's details. The name comes as a first and a last name; a single `name` (older forms,
+ * scripts) is split at its last space. `name` in the result is the two joined.
+ */
+export const CustomerInput = z
+  .preprocess(
+    (raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const r = raw as Record<string, unknown>;
+      if (blank(r.firstName) === undefined && typeof r.name === "string" && r.name.trim()) {
+        const [firstName, lastName] = splitName(r.name);
+        return { ...r, firstName, lastName };
+      }
+      return r;
+    },
+    z.object({
+      firstName: z.string("Enter the customer's first name.").trim().min(1, "Enter the customer's first name.").max(60, "Keep the first name under 60 characters."),
+      lastName: z.preprocess(blank, z.string().trim().max(60, "Keep the last name under 60 characters.").optional()),
+      phone: z.preprocess(blank, z.string().trim().max(40).optional()),
+      email: z.preprocess(blank, z.email("That email address doesn't look right.").max(200).optional()),
+      suburb: z.preprocess(blank, z.string().trim().max(120).optional()),
+      notes: z.preprocess(blank, z.string().trim().max(2000).optional()),
+    }),
+  )
+  .transform((v) => ({ ...v, name: fullName(v.firstName, v.lastName) }));
 export type CustomerInput = z.infer<typeof CustomerInput>;
 
 export interface Contact {
@@ -55,7 +74,7 @@ export async function findByContact(c: Contact, exceptId?: string): Promise<Cust
 export async function createCustomer(user: Pick<Session, "uid">, input: CustomerInput): Promise<string> {
   const { customers } = await collections();
   const now = new Date();
-  const doc: CustomerDoc = { _id: newId(), name: input.name, ...contactOf(input), suburb: input.suburb, notes: input.notes, travellers: [], createdAt: now, createdBy: user.uid, updatedAt: now };
+  const doc: CustomerDoc = { _id: newId(), name: input.name, firstName: input.firstName, lastName: input.lastName, ...contactOf(input), suburb: input.suburb, notes: input.notes, travellers: [], createdAt: now, createdBy: user.uid, updatedAt: now };
   // Blank fields are left out of the record (the driver would otherwise store them as null).
   await customers.insertOne(doc, { ignoreUndefined: true });
   return doc._id;
@@ -64,8 +83,8 @@ export async function createCustomer(user: Pick<Session, "uid">, input: Customer
 /** Replaces the details with what the form says now: a blank field clears what was there. */
 export async function updateCustomer(user: Session, id: string, input: CustomerInput): Promise<void> {
   const { customers } = await collections();
-  const optional: Record<string, unknown> = { ...{ phone: undefined, phoneKey: undefined, email: undefined }, ...contactOf(input), suburb: input.suburb, notes: input.notes };
-  const set: Record<string, unknown> = { name: input.name, updatedAt: new Date(), updatedBy: user.uid };
+  const optional: Record<string, unknown> = { ...{ phone: undefined, phoneKey: undefined, email: undefined }, ...contactOf(input), lastName: input.lastName, suburb: input.suburb, notes: input.notes };
+  const set: Record<string, unknown> = { name: input.name, firstName: input.firstName, updatedAt: new Date(), updatedBy: user.uid };
   const unset: Record<string, ""> = {};
   for (const [k, v] of Object.entries(optional)) {
     if (v === undefined) unset[k] = "";

@@ -1,0 +1,69 @@
+import { saveTripMoneyAction } from "../actions";
+import { PendingButton } from "@/components/pending-button";
+import { type MoneyStart, TripMoneyFields } from "@/components/trip-money-fields";
+import { MONEY_LABEL, type MoneyField, amountLine, profitAud } from "@/lib/money-rules";
+import { money } from "@/lib/quote-rules";
+import type { InquiryDoc, TripAmount } from "@/lib/types";
+
+const asStart = (a?: TripAmount): MoneyStart | undefined =>
+  a ? { amount: String(a.amount), currency: a.currency, rate: a.currency === "AUD" ? "" : String(a.rate), rateSource: a.rateSource === "ecb" ? "ecb" : "typed", rateDate: a.rateDate } : undefined;
+
+/** On a trip that has happened: what it brought in and cost, and the profit. */
+export function TripMoneyBox({ i, suppliers, today }: { i: InquiryDoc; suppliers: { _id: string; name: string; currency?: string }[]; today: string }) {
+  const m = i.money;
+  const rows: [MoneyField, TripAmount | undefined][] = [
+    ["revenue", m?.revenue],
+    ["cost", m?.cost],
+    ["commission", m?.commission],
+  ];
+  return (
+    <section id="money" className="scroll-mt-4 rounded-2xl border border-line bg-card p-5">
+      <h2 className="font-display text-xl text-navy">Trip money</h2>
+      {m ? (
+        <dl className="mt-3 flex flex-col gap-2 text-sm">
+          {rows.map(([f, a]) => (
+            <div key={f} className="flex flex-wrap justify-between gap-x-4">
+              <dt className="text-muted">{MONEY_LABEL[f]}</dt>
+              <dd>{a ? amountLine(a) : "Not recorded"}</dd>
+            </div>
+          ))}
+          <div className="flex flex-wrap justify-between gap-x-4 border-t border-line pt-2 font-semibold">
+            <dt>Profit</dt>
+            <dd className={profitAud(m) < 0 ? "text-red-800" : "text-navy"}>{money(profitAud(m), "AUD")}</dd>
+          </div>
+          {m.revenue.amount === 0 && <p className="text-xs text-amber-800">Revenue is 0, so it shows as not known in Analytics.</p>}
+          {i.supplierName && <p className="text-xs text-muted">Supplier: {i.supplierName}</p>}
+        </dl>
+      ) : (
+        <p className="mt-1 text-sm text-muted">Not recorded yet. Add what the customer paid, what the supplier was paid and any commission, so the trip counts in Analytics.</p>
+      )}
+      <details className="mt-3" open={!m}>
+        <summary className="cursor-pointer text-sm text-navy underline">{m ? "Change the trip money" : "Add the trip money"}</summary>
+        <form action={saveTripMoneyAction} className="mt-3 flex flex-col gap-4">
+          <input type="hidden" name="id" value={i._id} />
+          <label className="flex flex-col gap-1 text-xs text-muted">
+            Supplier used (optional)
+            <select className="field sm:max-w-sm" name="supplierId" defaultValue={i.supplierId ?? ""}>
+              <option value="">None or not on the list</option>
+              {suppliers.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <TripMoneyFields
+            day={i.dateTo ?? today}
+            costCurrency={suppliers.find((s) => s._id === i.supplierId)?.currency}
+            start={{ revenue: asStart(m?.revenue), cost: asStart(m?.cost), commission: asStart(m?.commission) }}
+          />
+          <div>
+            <PendingButton pendingLabel="Saving…" className="btn-line">
+              Save trip money
+            </PendingButton>
+          </div>
+        </form>
+      </details>
+    </section>
+  );
+}

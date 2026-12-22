@@ -22,7 +22,7 @@ export default async function PastTripPage({ searchParams }: { searchParams: Pro
         title={customer ? `Add a past trip for ${customer.name}` : "Add a past customer"}
         about="For a trip that has already happened. It is kept as Travelled and never shows on Follow-ups."
       />
-      <PastForm customer={customer ? { id: customer._id, name: customer.name } : undefined} suppliers={suppliers.map((s) => ({ id: s._id, name: s.name }))} today={sydneyDay(new Date())} />
+      <PastForm customer={customer ? { id: customer._id, name: customer.name } : undefined} suppliers={suppliers.map((s) => ({ id: s._id, name: s.name, currency: s.currency }))} today={sydneyDay(new Date())} />
     </div>
   );
 }

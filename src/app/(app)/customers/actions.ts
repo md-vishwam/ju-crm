@@ -32,7 +32,7 @@ async function run(f: FormData, fn: (customerId: string) => Promise<string>): Pr
 export async function saveCustomerAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (customerId) => {
-    const input = CustomerInput.parse({ name: str(f, "name"), phone: str(f, "phone"), email: str(f, "email"), suburb: str(f, "suburb"), notes: str(f, "notes") });
+    const input = CustomerInput.parse({ firstName: str(f, "firstName"), lastName: str(f, "lastName"), name: str(f, "name"), phone: str(f, "phone"), email: str(f, "email"), suburb: str(f, "suburb"), notes: str(f, "notes") });
     const contact = contactOf(input);
     if (!contact.phoneKey && !contact.email) throw new CrmError("Keep a phone number or an email, so there is a way to reply.");
     await updateCustomer(user, customerId, input);

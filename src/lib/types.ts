@@ -80,7 +80,11 @@ export interface Traveller {
 
 export interface CustomerDoc {
   _id: string;
+  /** First and last name together, as shown and searched. */
   name: string;
+  /** Kept since 23 Dec 2026; older records have only `name`. */
+  firstName?: string;
+  lastName?: string;
   /** As staff see it, e.g. +61 412 345 678. */
   phone?: string;
   /** Digits only, with the country code when known. The same phone always gives the same key. */
@@ -97,6 +101,30 @@ export interface CustomerDoc {
 }
 
 // ---------------------------------------------------------------- inquiries
+
+/** An amount in its own currency, with the rate used and what it came to in AUD, fixed when saved. */
+export interface TripAmount {
+  amount: number;
+  currency: string;
+  /** How many of `currency` make 1 AUD. 1 for AUD. */
+  rate: number;
+  /** "ecb" when filled in from the European Central Bank's rate for `rateDate`; "typed" when someone typed it. */
+  rateSource: "ecb" | "typed" | "same";
+  rateDate?: string;
+  aud: number;
+}
+
+/** What a trip brought in and cost. Profit = revenue - cost + commission, in AUD. */
+export interface TripMoney {
+  /** What the customer paid for the trip. 0 means not known. */
+  revenue: TripAmount;
+  /** What Journeys Unlimited paid the supplier. */
+  cost?: TripAmount;
+  /** Commission earned (negative: paid out). */
+  commission?: TripAmount;
+  updatedAt: Date;
+  updatedBy: string;
+}
 
 export type InquiryStage = "new" | "packages_sent" | "with_supplier" | "with_customer" | "itinerary_agreed" | "quote_requested" | "quote_sent" | "approved" | "travelled" | "lost";
 export type InquirySource = "whatsapp" | "website" | "phone" | "referral" | "other";
@@ -135,8 +163,9 @@ export interface InquiryDoc {
   /** When it entered this stage: "days waiting" counts from here. */
   stageSince: Date;
   lost?: { reason: LostReason; note?: string };
-  /** A trip that has happened: what the customer paid in all, in AUD, and the supplier used. */
-  paidAud?: number;
+  /** A trip that has happened: its revenue, supplier cost and commission, each with its AUD value. */
+  money?: TripMoney;
+  /** The supplier used for the trip. */
   supplierId?: string;
   /** The supplier's name when it was recorded, so it still reads right if the supplier is renamed. */
   supplierName?: string;

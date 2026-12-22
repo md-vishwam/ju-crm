@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { addNoteAction, followUpAction, inquiryNoteSeenAction, markLostAction, packagesSentAction, setStageAction } from "../actions";
 import { CustomerVersions, SupplierRequests } from "./rounds";
 import { TeamBox } from "./team";
+import { TripMoneyBox } from "./trip-money";
 import { PersonOptions } from "@/components/team";
 import { InquiryLine } from "@/components/inquiry-row";
 import { PendingButton } from "@/components/pending-button";
@@ -18,7 +19,6 @@ import {
   budgetText, datesText, daysInStage, daysText, FLIGHTS, followUpBucket, followUpText, formatDay, isOpen, KIND, LOST, nights, partyText, SOURCE, STAGE, STAGES, sydneyDay, TRIP_TYPE,
 } from "@/lib/inquiry-rules";
 import { nightsText, sortForInquiry } from "@/lib/package-rules";
-import { money } from "@/lib/quote-rules";
 import { listPackages } from "@/lib/packages";
 import { waitingOn } from "@/lib/round-rules";
 import { loadRounds } from "@/lib/rounds";
@@ -100,7 +100,6 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
     ["Flights needed", FLIGHTS[i.flights]],
     ["Kind of trip", TRIP_TYPE[i.tripType]],
     ["What they want", KIND[i.kind]],
-    ...(i.paidAud !== undefined ? ([["Paid in all", money(i.paidAud, "AUD")]] as [string, string][]) : []),
     ...(i.supplierName ? ([["Supplier used", i.supplierName]] as [string, string][]) : []),
     ["Came in by", `${SOURCE[i.source]}${i.referredBy ? ` (${i.referredBy})` : ""}`],
   ];
@@ -288,6 +287,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
         </div>
 
         <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-none">
+          {i.stage === "travelled" && <TripMoneyBox i={i} suppliers={suppliers} today={today} />}
           <TeamBox i={i} team={team} me={user.uid} open={open} today={today} tasks={tasks} done={done} />
           <section className="rounded-2xl border border-line bg-card p-5">
             <h2 className="font-display text-xl text-navy">Next follow-up</h2>

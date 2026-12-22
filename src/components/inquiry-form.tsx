@@ -66,9 +66,12 @@ export function InquiryForm({ mode, inquiryId, customer, travellers, initial, ca
                 , who is already a customer.
               </p>
             ) : (
-              <div className="mt-3 grid gap-4 sm:grid-cols-3">
-                <Field label="Name">
-                  <input className="field" name="name" defaultValue={v("name")} required minLength={2} maxLength={120} autoComplete="off" />
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                <Field label="First name">
+                  <input className="field" name="firstName" defaultValue={v("firstName")} required maxLength={60} autoComplete="off" />
+                </Field>
+                <Field label="Last name">
+                  <input className="field" name="lastName" defaultValue={v("lastName")} maxLength={60} autoComplete="off" />
                 </Field>
                 <Field label="Phone" hint="Phone or email: at least one.">
                   <input className="field" name="phone" defaultValue={v("phone")} maxLength={40} inputMode="tel" autoComplete="off" />

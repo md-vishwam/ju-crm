@@ -13,7 +13,8 @@ const WORK = [
 const NAV = {
   admin: [
     ...WORK,
-    // People, emails, backups and settings sit behind one link, so the row fits on a phone.
+    // Revenue and profit are for admins only. People, backups and settings sit behind one link.
+    { href: "/analytics", label: "Analytics" },
     { href: "/admin", label: "Admin" },
   ],
   staff: WORK,

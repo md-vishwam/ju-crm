@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { collections } from "@/lib/db";
 import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } from "@/lib/customers";
 import { createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
@@ -11,6 +12,7 @@ import { readPrices, type RawOption } from "@/lib/quote-rules";
 import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, emailVersion, EmailVersionInput, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
 import { versionName } from "@/lib/round-rules";
 import { addNote, addTask, completeTask, handOver, HandoverInput, markNoteSeen, TaskInput } from "@/lib/team";
+import { readTripMoney, saveTripMoney } from "@/lib/trip-money";
 import { uploaded } from "@/lib/uploads";
 
 export interface InquiryFormState {
@@ -77,7 +79,7 @@ export async function saveInquiryAction(prev: InquiryFormState, f: FormData): Pr
 
       let customerId = str(f, "customerId");
       if (!customerId) {
-        const who = CustomerInput.safeParse({ name: str(f, "name"), phone: str(f, "phone"), email: str(f, "email") });
+        const who = CustomerInput.safeParse({ firstName: str(f, "firstName"), lastName: str(f, "lastName"), name: str(f, "name"), phone: str(f, "phone"), email: str(f, "email") });
         if (!who.success) return back({ error: firstIssue(who.error) });
         const contact = contactOf(who.data);
         if (!contact.phoneKey && !contact.email) return back({ error: "Add a phone number or an email, so there is a way to reply." });
@@ -336,4 +338,18 @@ export async function savePricesAction(prev: PricesFormState, f: FormData): Prom
   }
   revalidatePath("/inquiries");
   redirect(`/inquiries/${ids.data.id}?note=${encodeURIComponent(note)}#versions`);
+}
+
+/** A travelled trip's revenue, supplier cost and commission, and the supplier used. */
+export async function saveTripMoneyAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    const { inquiries } = await collections();
+    const i = await inquiries.findOne({ _id: inquiryId }, { projection: { dateTo: 1 } });
+    const today = sydneyDay(new Date());
+    const m = await readTripMoney((k) => str(f, k), i?.dateTo ?? today, today);
+    const supplierId = str(f, "supplierId");
+    await saveTripMoney(user, inquiryId, m, /^[0-9a-f]{24}$/.test(supplierId) ? supplierId : null);
+    return "Trip money saved.";
+  }, "money");
 }

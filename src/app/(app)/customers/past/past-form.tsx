@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { type PastFormState, savePastTripAction } from "./actions";
+import { TripMoneyFields } from "@/components/trip-money-fields";
 
 const Field = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
   <label className="flex flex-col gap-1 text-xs text-muted">
@@ -13,10 +14,13 @@ const Field = ({ label, hint, children }: { label: string; hint?: string; childr
 );
 
 /** A past customer and one trip they took. With `customer` set, the trip is added to them. */
-export function PastForm({ customer, suppliers, today }: { customer?: { id: string; name: string }; suppliers: { id: string; name: string }[]; today: string }) {
+export function PastForm({ customer, suppliers, today }: { customer?: { id: string; name: string }; suppliers: { id: string; name: string; currency?: string }[]; today: string }) {
   const [state, action, pending] = useActionState(savePastTripAction, { n: 0 } as PastFormState);
   const v = (k: string, d = "") => state.values?.[k] ?? d;
   const [source, setSource] = useState(v("source", ""));
+  const [dateTo, setDateTo] = useState(v("dateTo"));
+  const [supplierId, setSupplierId] = useState(v("supplierId"));
+  const line = (f: string) => ({ amount: v(`${f}Amount`), currency: v(`${f}Currency`) || undefined, rate: v(`${f}Rate`), rateSource: v(`${f}RateSource`), rateDate: v(`${f}RateDate`) });
 
   return (
     <form action={action} key={state.n} className="flex flex-col gap-5">
@@ -56,9 +60,14 @@ export function PastForm({ customer, suppliers, today }: { customer?: { id: stri
       {!customer && (
         <section className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-5">
           <h2 className="font-display text-xl text-navy">Customer</h2>
-          <Field label="Name">
-            <input className="field" name="name" required minLength={2} maxLength={120} defaultValue={v("name")} />
-          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="First name">
+              <input className="field" name="firstName" required maxLength={60} defaultValue={v("firstName")} />
+            </Field>
+            <Field label="Last name">
+              <input className="field" name="lastName" maxLength={60} defaultValue={v("lastName")} />
+            </Field>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Phone or WhatsApp">
               <input className="field" type="tel" name="phone" maxLength={40} defaultValue={v("phone")} />
@@ -80,7 +89,7 @@ export function PastForm({ customer, suppliers, today }: { customer?: { id: stri
             <input className="field" type="date" name="dateFrom" required max={today} defaultValue={v("dateFrom")} />
           </Field>
           <Field label="Came back on">
-            <input className="field" type="date" name="dateTo" required max={today} defaultValue={v("dateTo")} />
+            <input className="field" type="date" name="dateTo" required max={today} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -119,24 +128,31 @@ export function PastForm({ customer, suppliers, today }: { customer?: { id: stri
             </Field>
           )}
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="What they paid in all, AUD (optional)">
-            <input className="field" name="paidAud" inputMode="decimal" maxLength={14} placeholder="8,400" defaultValue={v("paidAud")} />
-          </Field>
-          <Field label="Supplier used (optional)">
-            <select className="field" name="supplierId" defaultValue={v("supplierId")}>
-              <option value="">None or not on the list</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
+        <Field label="Supplier used (optional)">
+          <select className="field sm:max-w-sm" name="supplierId" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+            <option value="">None or not on the list</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="Notes (optional)" hint="What they liked, what to do differently next time, family details worth remembering.">
           <textarea className="field min-h-24" name="notes" maxLength={3000} defaultValue={v("notes")} />
         </Field>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">
+        <div>
+          <h2 className="font-display text-xl text-navy">Money</h2>
+          <p className="text-xs text-muted">Each amount in the currency it was paid in. The AUD value is worked out with the exchange rate for the day they came back.</p>
+        </div>
+        <TripMoneyFields
+          day={dateTo || undefined}
+          costCurrency={suppliers.find((s) => s.id === supplierId)?.currency}
+          start={{ revenue: line("revenue"), cost: v("costAmount") || v("costCurrency") ? line("cost") : undefined, commission: line("commission") }}
+        />
       </section>
 
       <section className="flex flex-col gap-3 rounded-2xl border border-line bg-card p-5">

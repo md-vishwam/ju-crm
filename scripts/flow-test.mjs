@@ -1207,33 +1207,68 @@ const PHASES = {
     const me = await person(ADMIN);
     const list = await admin.get("/customers");
     check("Customers offers to add a past customer, and no Add an inquiry button", list.text.includes("+ Add a past customer") && !list.html.includes(`href="/inquiries/new"`), list.text.slice(0, 200));
+    const form = await admin.get("/customers/past");
+    check("the past customer form asks for first and last name, and for revenue, supplier cost and commission with their currencies", ["firstName", "lastName", "revenueAmount", "revenueCurrency", "costAmount", "costCurrency", "commissionAmount", "commissionCurrency"].every((n) => form.html.includes(`name="${n}"`)) && form.text.includes("Total amount paid for the trip (revenue)"), form.text.slice(0, 200));
     const supplier = await col("suppliers").findOne({ name: /\(test\)$/, active: true });
-    const trip = { name: "Test Past Example", phone: "", email: "test-past@example.invalid", destinations: "Rajasthan (past test)", dateFrom: plus(-200), dateTo: plus(-188), tripType: "holiday", adults: "2", children: "1", source: "referral", referredBy: "Asha (test)", paidAud: "8,400", supplierId: supplier?._id ?? "", notes: "Loved the palace hotels.", contactOn: plus(30) };
+    const trip = {
+      firstName: "Test", lastName: "Past Example", phone: "", email: "test-past@example.invalid", destinations: "Rajasthan (past test)", dateFrom: plus(-200), dateTo: plus(-188), tripType: "holiday", adults: "2", children: "1", source: "referral", referredBy: "Asha (test)",
+      revenueAmount: "8,400", revenueCurrency: "AUD", costAmount: "350,000", costCurrency: "INR", costRate: "50", costRateSource: "typed", commissionAmount: "-200", commissionCurrency: "AUD",
+      supplierId: supplier?._id ?? "", notes: "Loved the palace hotels.", contactOn: plus(30),
+    };
+    const count0 = await col("inquiries").countDocuments({});
+    await admin.submit("/customers/past", 'name="destinations"', { ...trip, revenueAmount: "" }, "Add past trip");
+    check("revenue is needed (0 when not known): without it nothing is saved", (await col("inquiries").countDocuments({})) === count0 && !(await col("customers").findOne({ email: "test-past@example.invalid" })));
     const saved = await admin.submit("/customers/past", 'name="destinations"', trip, "Add past trip");
     const c = await col("customers").findOne({ email: "test-past@example.invalid" });
     const i = c ? await col("inquiries").findOne({ customerId: c._id }) : null;
     const hist = i ? (await col("activity").find({ inquiryId: i._id }).sort({ at: 1 }).toArray()).map((a) => a.text) : [];
     check(
-      "a past customer is added with their trip, kept as Travelled, with what they paid, the supplier and how they found us",
-      saved.path.startsWith(`/customers/${c?._id}`) && saved.text.includes("Past trip added.") && i?.stage === "travelled" && i.paidAud === 8400 && i.source === "referral" && i.referredBy === "Asha (test)" && i.adults === 2 && i.children === 1 && i.dateTo === plus(-188) && !i.followUpOn && (!supplier || i.supplierName === supplier.name) && hist.some((h) => h.startsWith("Past trip: travelled ") && h.includes("Paid AUD 8,400.")),
-      `${saved.path} ${JSON.stringify(i ?? {}).slice(0, 300)} | ${hist.join(" | ")}`,
+      "a past customer is added with first and last name and their trip, kept as Travelled, with the supplier and how they found us",
+      saved.path.startsWith(`/customers/${c?._id}`) && saved.text.includes("Past trip added.") && c.firstName === "Test" && c.lastName === "Past Example" && c.name === "Test Past Example" && i?.stage === "travelled" && i.source === "referral" && i.referredBy === "Asha (test)" && i.adults === 2 && i.children === 1 && i.dateTo === plus(-188) && !i.followUpOn && (!supplier || i.supplierName === supplier.name),
+      `${saved.path} ${JSON.stringify(c ?? {}).slice(0, 200)} ${JSON.stringify(i ?? {}).slice(0, 300)}`,
+    );
+    check(
+      "its money is kept in each currency with the AUD value: revenue, supplier cost at the typed rate, and a negative commission",
+      i?.money?.revenue?.aud === 8400 && i.money.cost?.amount === 350000 && i.money.cost.currency === "INR" && i.money.cost.rate === 50 && i.money.cost.rateSource === "typed" && i.money.cost.aud === 7000 && i.money.commission?.aud === -200 &&
+        hist.includes("Trip money: revenue AUD 8,400, supplier INR 350,000 (AUD 7,000 at 50), commission AUD -200. Profit AUD 1,200."),
+      `${JSON.stringify(i?.money ?? {}).slice(0, 400)} | ${hist.join(" | ")}`,
     );
     const task = c ? await col("tasks").findOne({ customerId: c._id }) : null;
     check("the day to get in touch again becomes a task for you, on the customer", task?.forId === me._id && task.dueOn === plus(30) && task.status === "open" && task.text.includes("Rajasthan (past test)"), JSON.stringify(task ?? {}));
     const home = await admin.get("/");
     const page = await admin.get(`/inquiries/${i?._id}`);
     const tab = await admin.get("/inquiries?tab=travelled");
-    check("it is not on Follow-ups, shows as Travelled with what they paid, and is listed under Travelled", !home.html.includes(`href="/inquiries/${i?._id}"`) && page.text.includes("Travelled") && page.text.includes("Paid in all") && page.text.includes("AUD 8,400") && tab.text.includes("Rajasthan (past test)"), page.text.slice(0, 300));
+    check("it is not on Follow-ups, shows as Travelled with its trip money and profit, and is listed under Travelled", !home.html.includes(`href="/inquiries/${i?._id}"`) && page.text.includes("Travelled") && page.text.includes("Trip money") && page.text.includes("INR 350,000 (AUD 7,000 at 50)") && page.text.includes("AUD 1,200") && tab.text.includes("Rajasthan (past test)"), page.text.slice(0, 300));
     const cust = await admin.get(`/customers/${c?._id}`);
-    check("the customer's page has the trip and offers to add another past trip", cust.text.includes("Rajasthan (past test)") && cust.text.includes("+ Add a past trip"), cust.text.slice(0, 300));
+    check("the customer's page has the trip, their first and last name to edit, and offers to add another past trip", cust.text.includes("Rajasthan (past test)") && cust.text.includes("+ Add a past trip") && /name="firstName"[^>]*value="Test"/.test(cust.html) && /name="lastName"[^>]*value="Past Example"/.test(cust.html), cust.text.slice(0, 300));
+
+    // Changing the trip money afterwards, from the trip itself.
+    const changed = await admin.submit(`/inquiries/${i._id}`, 'name="revenueAmount"', { revenueAmount: "9,000", revenueCurrency: "AUD", costAmount: "7,000", costCurrency: "AUD", commissionAmount: "", commissionCurrency: "AUD", supplierId: supplier?._id ?? "" }, "Save trip money");
+    const i2 = await col("inquiries").findOne({ _id: i._id });
+    check("the trip money can be changed on the trip, and a blank commission is dropped", changed.text.includes("Trip money saved.") && i2.money.revenue.aud === 9000 && i2.money.cost.aud === 7000 && !i2.money.commission && (await col("activity").find({ inquiryId: i._id }).sort({ at: -1 }).limit(1).next()).text === "Trip money: revenue AUD 9,000, supplier AUD 7,000. Profit AUD 2,000.", changed.text.slice(0, 200));
+    const wrong = await admin.submit(`/inquiries/${i._id}`, 'name="revenueAmount"', { revenueAmount: "lots", revenueCurrency: "AUD" }, "Save trip money");
+    check("an amount that is not a number is refused, and nothing changes", wrong.text.includes("The trip's revenue should be a number") && (await col("inquiries").findOne({ _id: i._id })).money.revenue.aud === 9000, wrong.text.slice(0, 200));
 
     const count = async () => col("inquiries").countDocuments({ customerId: c._id });
-    await admin.submit(`/customers/past?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (past test)", dateFrom: plus(-3), dateTo: plus(5), adults: "2", children: "0", source: "referral", tripType: "holiday" }, "Add past trip");
+    await admin.submit(`/customers/past?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (past test)", dateFrom: plus(-3), dateTo: plus(5), adults: "2", children: "0", source: "referral", tripType: "holiday", revenueAmount: "0", revenueCurrency: "AUD" }, "Add past trip");
     check("a trip that has not finished yet is refused (nothing saved)", (await count()) === 1);
-    await admin.submit("/customers/past", 'name="destinations"', { ...trip, name: "Test Past Again", destinations: "Kerala (past test)", contactOn: "" }, "Add past trip");
+    const again = { ...trip, firstName: "Test Past", lastName: "Again", destinations: "Kerala (past test)", contactOn: "", revenueAmount: "0", costAmount: "", commissionAmount: "" };
+    await admin.submit("/customers/past", 'name="destinations"', again, "Add past trip");
     check("the same email again is caught before anything is saved", (await count()) === 1 && !(await col("customers").findOne({ name: "Test Past Again" })));
-    const added = await admin.submit("/customers/past", 'name="destinations"', { ...trip, name: "Test Past Again", destinations: "Kerala (past test)", contactOn: "", dupChoice: `use:${c._id}` }, "Add past trip");
+    const added = await admin.submit("/customers/past", 'name="destinations"', { ...again, dupChoice: `use:${c._id}` }, "Add past trip");
     check("choosing the customer on file adds the trip to them", (await count()) === 2 && added.path.startsWith(`/customers/${c._id}`) && !(await col("customers").findOne({ name: "Test Past Again" })), added.path);
+
+    // Analytics: admins only, adding up the trips that have money.
+    const an = await admin.get(`/analytics?fy=all`);
+    check(
+      "Analytics adds up revenue, supplier cost and profit, flags the trip with revenue 0, and lists by supplier and destination",
+      an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && an.text.includes("revenue entered as 0") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
+      an.text.slice(0, 500),
+    );
+    const staff = new Browser("staff");
+    if ((await staff.get("/")).path !== "/") await signIn(staff, STAFF, state.pw.staff);
+    const blocked = await staff.get("/analytics");
+    check("staff see no Analytics link and are turned away from it", blocked.path === "/" && !blocked.html.includes('href="/analytics"') && an.html.includes('href="/analytics"'), blocked.path);
   },
 
   // ------------------------------------------------------------ change password

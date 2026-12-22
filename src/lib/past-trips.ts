@@ -4,8 +4,9 @@ import { CrmError, newId } from "./customers";
 import { collections } from "./db";
 import { type Actor, createInquiry, InquiryInput } from "./inquiries";
 import { daysBetween, formatDay, isDay } from "./inquiry-rules";
-import { money } from "./quote-rules";
 import { addTask } from "./team";
+import { saveTripMoney } from "./trip-money";
+import type { TripMoney } from "./types";
 import type { Session } from "./session";
 
 /**
@@ -25,10 +26,6 @@ export const PastTripInput = z
     children: z.preprocess((v) => blank(v) ?? 0, z.coerce.number("Children: type a number.").int().min(0).max(30)),
     source: z.enum(["whatsapp", "website", "phone", "referral", "other"], "Say how they found Journeys Unlimited."),
     referredBy: z.preprocess(blank, z.string().trim().max(120).optional()),
-    paidAud: z.preprocess(
-      (v) => (typeof v === "string" ? blank(v.replace(/[,\s$]/g, "")) : v),
-      z.coerce.number("What they paid is a number of dollars, like 8400.").min(0, "What they paid can't be below 0.").max(10_000_000, "What they paid looks too big.").optional(),
-    ),
     supplierId: z.preprocess(blank, z.string().regex(/^[0-9a-f]{24}$/).optional()),
     notes: z.preprocess(blank, z.string().trim().max(3000, "Keep the notes under 3,000 characters.").optional()),
     /** A day to get in touch again about a new trip: it becomes a task for whoever adds the trip. */
@@ -38,8 +35,8 @@ export const PastTripInput = z
   .refine((v) => v.adults + v.children > 0, { message: "Say how many travelled.", path: ["adults"] });
 export type PastTripInput = z.infer<typeof PastTripInput>;
 
-/** Keeps a trip that has already happened, for this customer. Returns the inquiry's id. */
-export async function addPastTrip(user: Session, customerId: string, input: PastTripInput, today: string): Promise<string> {
+/** Keeps a trip that has already happened, for this customer, with its money. Returns the inquiry's id. */
+export async function addPastTrip(user: Session, customerId: string, input: PastTripInput, money: Omit<TripMoney, "updatedAt" | "updatedBy">, today: string): Promise<string> {
   if (daysBetween(today, input.dateTo) > 0) throw new CrmError("This trip has not finished yet. Add it as an inquiry instead.");
   if (input.contactOn && daysBetween(today, input.contactOn) < 0) throw new CrmError("The day to contact them again is in the past.");
   const { suppliers, inquiries, activity } = await collections();
@@ -71,18 +68,16 @@ export async function addPastTrip(user: Session, customerId: string, input: Past
       $set: {
         stage: "travelled",
         stageSince: now,
-        ...(input.paidAud !== undefined ? { paidAud: input.paidAud } : {}),
-        ...(supplier ? { supplierId: supplier._id, supplierName: supplier.name } : {}),
       },
     },
   );
   const facts = [
     `Past trip: travelled ${formatDay(input.dateFrom)} to ${formatDay(input.dateTo)}.`,
-    input.paidAud !== undefined ? `Paid ${money(input.paidAud, "AUD")}.` : "",
     supplier ? `Supplier: ${supplier.name}.` : "",
   ].filter(Boolean);
   const i = (await inquiries.findOne({ _id: id }, { projection: { customerId: 1 } }))!;
   await activity.insertOne({ _id: newId(), inquiryId: id, customerId: i.customerId, at: now, by: user.uid, byName: user.name, kind: "stage", text: facts.join(" ") });
+  await saveTripMoney(user, id, money, supplier?._id ?? null);
   if (input.contactOn) {
     await addTask(user, { text: `Get in touch about a new trip (they went to ${input.destinations}).`.slice(0, 500), forId: user.uid, dueOn: input.contactOn, customerId }, today);
   }

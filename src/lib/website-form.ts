@@ -1,10 +1,11 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { contactOf, createCustomer, CrmError, findByContact } from "./customers";
+import { contactOf, createCustomer, CrmError, CustomerInput, findByContact } from "./customers";
 import { collections } from "./db";
 import { createInquiry, type Actor, InquiryInput } from "./inquiries";
 import { daysBetween, isDay } from "./inquiry-rules";
+import { fullName, splitName } from "./names";
 import { getSettings } from "./settings";
 import { listTeam } from "./team";
 
@@ -23,8 +24,19 @@ const count = (what: string, max: number) =>
   z.preprocess((v) => (blank(v) === undefined ? 0 : v), z.coerce.number(`${what}: type a number.`).int(`${what}: type a whole number.`).min(0, `${what} can't be below 0.`).max(max, `${what}: at most ${max}.`));
 
 export const WebInquiryInput = z
-  .object({
-    name: z.string().trim().min(2, "Please tell us your name.").max(120, "Your name is too long."),
+  .preprocess(
+    (raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const r = raw as Record<string, unknown>;
+      if (blank(r.firstName) === undefined && typeof r.name === "string" && r.name.trim()) {
+        const [firstName, lastName] = splitName(r.name);
+        return { ...r, firstName, lastName };
+      }
+      return r;
+    },
+    z.object({
+    firstName: z.string("Please tell us your first name.").trim().min(1, "Please tell us your first name.").max(60, "Your first name is too long."),
+    lastName: z.preprocess(blank, z.string().trim().max(60, "Your last name is too long.").optional()),
     phone: text(40, "That phone number is too long."),
     email: z.preprocess(blank, z.email("That email address doesn't look right.").max(200).optional()),
     kind: z.enum(["ideas", "custom", "group", "single"], "Please choose what you are looking for."),
@@ -40,10 +52,12 @@ export const WebInquiryInput = z
     budgetAmount: z.preprocess(blank, z.coerce.number("The budget is a number of dollars.").min(1, "The budget is a number of dollars.").max(10_000_000, "The budget is a number of dollars.").optional()),
     budgetPer: z.enum(["person", "total"]).default("total"),
     message: text(3000, "Please keep the message under 3,000 characters."),
-  })
-  .refine((v) => v.phone || v.email, { message: "Please give us a phone number or an email address, so we can reply.", path: ["phone"] })
-  .refine((v) => !v.dateFrom || !v.dateTo || daysBetween(v.dateFrom, v.dateTo) >= 0, { message: "The end date is before the start date.", path: ["dateTo"] })
-  .refine((v) => v.adults + v.children > 0, { message: "Please say how many people are travelling.", path: ["adults"] });
+    })
+      .refine((v) => v.phone || v.email, { message: "Please give us a phone number or an email address, so we can reply.", path: ["phone"] })
+      .refine((v) => !v.dateFrom || !v.dateTo || daysBetween(v.dateFrom, v.dateTo) >= 0, { message: "The end date is before the start date.", path: ["dateTo"] })
+      .refine((v) => v.adults + v.children > 0, { message: "Please say how many people are travelling.", path: ["adults"] }),
+  )
+  .transform((v) => ({ ...v, name: fullName(v.firstName, v.lastName) }));
 export type WebInquiryInput = z.infer<typeof WebInquiryInput>;
 
 // ---------------------------------------------------------------- a stamp against robots
@@ -118,7 +132,7 @@ export async function receiveWebInquiry(input: WebInquiryInput, today: string): 
     notes.push(`From the website form. Linked to this customer by their ${by}.${diff.length ? ` On the form they gave: ${diff.join(", ")}. Their details on file were not changed.` : ""}`);
     if (matches.length > 1) notes.push(`${matches.length} customers have this phone or email. Check it is the right one.`);
   } else {
-    customerId = await createCustomer(WEBSITE, { name: input.name, phone: input.phone, email: input.email });
+    customerId = await createCustomer(WEBSITE, CustomerInput.parse({ firstName: input.firstName, lastName: input.lastName, phone: input.phone, email: input.email }));
     notes.push("From the website form. New customer.");
   }
 
