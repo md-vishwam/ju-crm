@@ -20,8 +20,8 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
+    <div className="flex flex-wrap items-end justify-between gap-3 sm:flex-nowrap">
+      <div className="min-w-0 flex-1">
         {back && (
           <Link href={back.href} className="text-sm text-muted underline">
             ← {back.label}
@@ -33,7 +33,7 @@ export function PageHeader({
         </div>
         {about && <p className="mt-1 text-sm text-muted">{about}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }
