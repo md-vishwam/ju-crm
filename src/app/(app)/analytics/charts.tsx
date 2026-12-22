@@ -11,7 +11,7 @@ const REVENUE = "#008c80";
 const COST = "#dd6b3d";
 const PROFIT = "#0f4c4a";
 
-const W = 720;
+const W = 600;
 const H = 240;
 const PAD = { left: 56, right: 8, top: 12, bottom: 28 };
 
@@ -43,24 +43,27 @@ function Frame({ label, lo, hi, children, months }: { label: string; lo: number;
   const x = (i: number) => PAD.left + band * i;
   const every = months.length > 18 ? 3 : months.length > 12 ? 2 : 1;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={label}>
+    // On a phone the chart keeps readable labels and scrolls sideways inside its box.
+    <div className="-mx-1 overflow-x-auto px-1">
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full min-w-[540px]" role="img" aria-label={label}>
       {t.map((v) => (
         <g key={v}>
           <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} stroke={v === 0 ? "#9a8f78" : "#e3dbc8"} strokeWidth={v === 0 ? 1 : 0.5} />
-          <text x={PAD.left - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill="#6b6255">
+          <text x={PAD.left - 6} y={y(v) + 4} textAnchor="end" fontSize="12" fill="#6b6255">
             {short(v)}
           </text>
         </g>
       ))}
       {months.map((m, i) =>
         i % every === 0 ? (
-          <text key={m.key} x={x(i) + band / 2} y={H - 8} textAnchor="middle" fontSize="11" fill="#6b6255">
+          <text key={m.key} x={x(i) + band / 2} y={H - 8} textAnchor="middle" fontSize="12" fill="#6b6255">
             {monthLabel(m.key)}
           </text>
         ) : null,
       )}
       {children(y, x, band)}
     </svg>
+    </div>
   );
 }
 
