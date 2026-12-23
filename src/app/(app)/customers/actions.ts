@@ -44,7 +44,7 @@ export async function saveCustomerAction(f: FormData) {
 export async function addTravellerAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (customerId) => {
-    const input = TravellerInput.parse({ name: str(f, "name"), relation: str(f, "relation"), age: str(f, "age") });
+    const input = TravellerInput.parse({ firstName: str(f, "firstName"), lastName: str(f, "lastName"), relation: str(f, "relation"), age: str(f, "age") });
     await addTraveller(user, customerId, input, sydneyDay(new Date()));
     return `${input.name} added.`;
   });
@@ -58,7 +58,7 @@ export async function saveTravellerAction(f: FormData) {
       await removeTraveller(user, customerId, travellerId);
       return "Traveller removed.";
     }
-    const input = TravellerInput.parse({ name: str(f, "name"), relation: str(f, "relation"), age: str(f, "age") });
+    const input = TravellerInput.parse({ firstName: str(f, "firstName"), lastName: str(f, "lastName"), relation: str(f, "relation"), age: str(f, "age") });
     await updateTraveller(user, customerId, travellerId, input, sydneyDay(new Date()));
     return `${input.name} saved.`;
   });

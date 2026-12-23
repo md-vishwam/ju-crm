@@ -138,18 +138,33 @@ export async function listCustomers(q = "", limit = 200): Promise<CustomerRow[]>
 
 // ---------------------------------------------------------------- travellers
 
-export const TravellerInput = z.object({
-  name: z.string().trim().min(2, "Enter the traveller's name.").max(120),
-  relation: z.preprocess(blank, z.string().trim().max(60).optional()),
-  age: z.preprocess(blank, z.coerce.number("Age is a number of years.").int("Age is a whole number of years.").min(0).max(110).optional()),
-});
+export const TravellerInput = z
+  .preprocess(
+    (raw) => {
+      if (!raw || typeof raw !== "object") return raw;
+      const r = raw as Record<string, unknown>;
+      // A full name alone (older forms, scripts) is split at the last space.
+      if (blank(r.firstName) === undefined && typeof r.name === "string" && r.name.trim()) {
+        const [firstName, lastName] = splitName(r.name);
+        return { ...r, firstName, lastName };
+      }
+      return r;
+    },
+    z.object({
+      firstName: z.string("Enter the traveller's first name.").trim().min(1, "Enter the traveller's first name.").max(60, "Keep the first name under 60 characters."),
+      lastName: z.preprocess(blank, z.string().trim().max(60, "Keep the last name under 60 characters.").optional()),
+      relation: z.preprocess(blank, z.string().trim().max(60).optional()),
+      age: z.preprocess(blank, z.coerce.number("Age is a number of years.").int("Age is a whole number of years.").min(0).max(110).optional()),
+    }),
+  )
+  .transform((t) => ({ ...t, name: fullName(t.firstName, t.lastName) }));
 export type TravellerInput = z.infer<typeof TravellerInput>;
 
 const MAX_TRAVELLERS = 30;
 
 export async function addTraveller(user: Session, customerId: string, input: TravellerInput, today: string): Promise<void> {
   const { customers } = await collections();
-  const t: Traveller = { id: newId().slice(0, 12), name: input.name, ...(input.relation ? { relation: input.relation } : {}), ...(input.age !== undefined ? { age: input.age, ageNotedOn: today } : {}) };
+  const t: Traveller = { id: newId().slice(0, 12), name: input.name, firstName: input.firstName, ...(input.lastName ? { lastName: input.lastName } : {}), ...(input.relation ? { relation: input.relation } : {}), ...(input.age !== undefined ? { age: input.age, ageNotedOn: today } : {}) };
   const r = await customers.updateOne(
     { _id: customerId, [`travellers.${MAX_TRAVELLERS - 1}`]: { $exists: false } },
     { $push: { travellers: t }, $set: { updatedAt: new Date(), updatedBy: user.uid } },
@@ -163,7 +178,7 @@ export async function updateTraveller(user: Session, customerId: string, travell
   if (!customer || !old) throw new CrmError("Traveller not found.");
   // The date the age was told only moves when the age itself is changed.
   const age = input.age === undefined ? {} : input.age === old.age && old.ageNotedOn ? { age: old.age, ageNotedOn: old.ageNotedOn } : { age: input.age, ageNotedOn: today };
-  const next: Traveller = { id: old.id, name: input.name, ...(input.relation ? { relation: input.relation } : {}), ...age };
+  const next: Traveller = { id: old.id, name: input.name, firstName: input.firstName, ...(input.lastName ? { lastName: input.lastName } : {}), ...(input.relation ? { relation: input.relation } : {}), ...age };
   const { customers } = await collections();
   await customers.updateOne({ _id: customerId, "travellers.id": travellerId }, { $set: { "travellers.$": next, updatedAt: new Date(), updatedBy: user.uid } });
 }

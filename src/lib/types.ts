@@ -70,7 +70,10 @@ export interface SettingsDoc {
 /** Someone who travels with the customer. Kept on the customer and picked for each inquiry. */
 export interface Traveller {
   id: string;
+  /** The full name, first and last joined: what lists and labels show. */
   name: string;
+  firstName?: string;
+  lastName?: string;
   /** How they relate to the customer, in the staff member's words: "Wife", "Son", "Mother". */
   relation?: string;
   /** Their age as told on ageNotedOn. Dates of birth are only collected at booking. */

@@ -188,19 +188,23 @@ export default async function CustomerPage({ params, searchParams }: { params: P
           </form>
         </section>
 
-        <section className="min-w-0 rounded-2xl border border-line bg-card p-5">
+        <section className="min-w-0 self-start rounded-2xl border border-line bg-card p-5">
           <h2 className="font-display text-xl text-navy">Travellers</h2>
-          <p className="mt-1 text-xs text-muted">The people who travel with {c.name.split(" ")[0]}. Add {c.name.split(" ")[0]} too if they travel. Pick who is going on each inquiry.</p>
+          <p className="mt-1 text-xs text-muted">The people who travel with {first}. Add {first} too if they travel. Pick who is going on each inquiry.</p>
           <div className="mt-3 flex flex-col gap-3">
             {c.travellers.map((t) => {
               const age = ageNow(t, today);
               return (
-                <form key={t.id} action={saveTravellerAction} className="grid grid-cols-[minmax(0,1fr)_6.5rem_4.5rem] items-end gap-2 border-b border-line pb-3">
+                <form key={t.id} action={saveTravellerAction} className="grid grid-cols-2 items-end gap-2 border-b border-line pb-3">
                   <input type="hidden" name="id" value={c._id} />
                   <input type="hidden" name="travellerId" value={t.id} />
                   <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
-                    Name
-                    <input className="field" name="name" defaultValue={t.name} required minLength={2} maxLength={120} autoComplete="off" />
+                    First name
+                    <input className="field" name="firstName" defaultValue={nameParts(t)[0]} required maxLength={60} autoComplete="off" />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
+                    Last name
+                    <input className="field" name="lastName" defaultValue={nameParts(t)[1]} maxLength={60} autoComplete="off" />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
                     Relation
@@ -210,7 +214,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
                     Age
                     <input className="field" type="number" name="age" defaultValue={t.age} min={0} max={110} inputMode="numeric" />
                   </label>
-                  <div className="col-span-3 flex flex-wrap items-center gap-3 text-xs">
+                  <div className="col-span-2 flex flex-wrap items-center gap-3 text-xs">
                     <button className="text-navy underline">Save</button>
                     <button name="remove" value="1" formNoValidate className="text-red-800 underline">
                       Remove
@@ -225,11 +229,15 @@ export default async function CustomerPage({ params, searchParams }: { params: P
                 </form>
               );
             })}
-            <form action={addTravellerAction} className="grid grid-cols-[minmax(0,1fr)_6.5rem_4.5rem] items-end gap-2">
+            <form action={addTravellerAction} className="grid grid-cols-2 items-end gap-2">
               <input type="hidden" name="id" value={c._id} />
               <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
-                Name
-                <input className="field" name="name" required minLength={2} maxLength={120} autoComplete="off" />
+                First name
+                <input className="field" name="firstName" required maxLength={60} autoComplete="off" />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
+                Last name
+                <input className="field" name="lastName" maxLength={60} autoComplete="off" />
               </label>
               <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
                 Relation
@@ -239,7 +247,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
                 Age
                 <input className="field" type="number" name="age" min={0} max={110} inputMode="numeric" />
               </label>
-              <div className="col-span-3">
+              <div className="col-span-2">
                 <PendingButton pendingLabel="Adding…" className="btn-line">
                   Add traveller
                 </PendingButton>

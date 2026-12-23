@@ -616,15 +616,18 @@ const PHASES = {
     check("a bad phone number is refused on the customer's page", badPhone.text.includes("That phone number doesn't look right.") && (await customer()).phoneKey === "61491570006", badPhone.text.slice(0, 200));
     const noContact = await admin.submit(cPage, 'name="suburb"', { name: "Test Asha Example", phone: "", email: "" });
     check("a customer must keep a phone or an email", noContact.text.includes("Keep a phone number or an email") && (await customer()).phoneKey === "61491570006", noContact.text.slice(0, 200));
-    const added = await admin.submit(cPage, "Add traveller", { name: "Test Meera", relation: "Daughter", age: "8" });
+    const noFirst = await admin.submit(cPage, "Add traveller", { firstName: " ", lastName: "Example", relation: "Daughter" });
+    check("a traveller needs a first name", noFirst.text.includes("Enter the traveller's first name.") && (await customer()).travellers.length === 0, noFirst.text.slice(0, 200));
+    const added = await admin.submit(cPage, "Add traveller", { firstName: "Test", lastName: "Meera", relation: "Daughter", age: "8" });
     const meera = (await customer()).travellers[0];
-    check("a traveller is added with the day their age was given", added.text.includes("Test Meera added.") && meera?.age === 8 && meera?.ageNotedOn === today && meera?.relation === "Daughter", JSON.stringify(meera));
+    check("a traveller is added with a first and a last name and the day their age was given", added.text.includes("Test Meera added.") && meera?.firstName === "Test" && meera.lastName === "Meera" && meera.name === "Test Meera" && meera?.age === 8 && meera?.ageNotedOn === today && meera?.relation === "Daughter", JSON.stringify(meera));
     await admin.submit(`${page1}/edit`, 'name="destinations"', { ...trip, destinations: "Kerala and Goa (test)", dateFrom: "2027-01-12", dateTo: "2027-01-24", adults: "2", children: "1", travellerIds: meera.id });
     const withMeera = await admin.get(page1);
     check("a traveller picked on an inquiry shows on it", withMeera.text.includes("Test Meera (Daughter), 8") && (await inquiry()).travellerIds.join() === meera.id, withMeera.text.slice(0, 300));
-    const renamed = await admin.submit(cPage, `value="${meera.id}"`, { name: "Test Meera Example", relation: "Daughter", age: "8" }, "Save");
+    const renamed = await admin.submit(cPage, `value="${meera.id}"`, { firstName: "Test Meera", lastName: "Example", relation: "Daughter", age: "8" }, "Save");
     const meera2 = (await customer()).travellers[0];
-    check("a traveller can be changed; the day their age was given stays when the age is the same", renamed.text.includes("Test Meera Example saved.") && meera2.name === "Test Meera Example" && meera2.ageNotedOn === today && meera2.id === meera.id);
+    const cPage2 = await admin.get(cPage);
+    check("a traveller can be changed; the day their age was given stays when the age is the same", renamed.text.includes("Test Meera Example saved.") && meera2.name === "Test Meera Example" && meera2.firstName === "Test Meera" && meera2.lastName === "Example" && /name="firstName"[^>]*value="Test Meera"/.test(cPage2.html) && meera2.ageNotedOn === today && meera2.id === meera.id);
     const removed = await admin.submit(cPage, `value="${meera.id}"`, {}, "Remove");
     check("removing a traveller also takes them off their inquiries", removed.text.includes("Traveller removed.") && (await customer()).travellers.length === 0 && (await inquiry()).travellerIds.length === 0, removed.text.slice(0, 200));
 
