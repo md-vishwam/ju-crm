@@ -43,6 +43,7 @@ describe("trip money", () => {
     };
     expect(profitAud(m)).toBe(1556.6);
     expect(amountLine(m.cost)).toBe("INR 767,856 (AUD 13,193.40 at 58.2)");
+    expect(moneyHistory({ ...m, paidTo: "supplier", cost: m.revenue })).toBe("Trip money: the customer paid the supplier directly AUD 15,000, commission AUD -250. Profit AUD -250.");
     expect(moneyHistory(m)).toBe("Trip money: revenue AUD 15,000, supplier INR 767,856 (AUD 13,193.40 at 58.2), commission AUD -250. Profit AUD 1,556.60.");
   });
 });

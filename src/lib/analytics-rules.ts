@@ -1,5 +1,5 @@
 import { profitAud } from "./money-rules";
-import type { TripMoney } from "./types";
+import type { PaidTo, TripMoney } from "./types";
 
 /**
  * Revenue, cost and profit across trips, with no database, so it can be tested. Trips count in
@@ -11,7 +11,7 @@ export interface TripFigures {
   day: string;
   destinations: string;
   supplierName?: string;
-  money: Pick<TripMoney, "revenue" | "cost" | "commission">;
+  money: Pick<TripMoney, "revenue" | "cost" | "commission" | "paidTo">;
 }
 
 export interface Sums {
@@ -73,6 +73,8 @@ export interface Summary {
   months: (Sums & { key: string; label: string })[];
   bySupplier: (Sums & { name: string })[];
   byDestination: (Sums & { name: string })[];
+  /** Paid to Journeys Unlimited, then paid to the supplier directly; only those with trips. */
+  byPaidTo: (Sums & { name: string; paidTo: PaidTo })[];
 }
 
 /** Everything the Analytics page shows, for one financial year (`fy`) or all time (null). */
@@ -83,8 +85,10 @@ export function summarise(all: TripFigures[], fy: number | null): Summary {
   const suppliers = new Map<string, Sums>();
   const places = new Map<string, { name: string; sums: Sums }>();
   let unknownRevenue = 0;
+  const paid: Record<PaidTo, Sums> = { ju: zero(), supplier: zero() };
   for (const t of trips) {
     add(totals, t);
+    add(paid[t.money.paidTo ?? "ju"], t);
     if (t.money.revenue.amount === 0) unknownRevenue += 1;
     const m = months.get(t.day.slice(0, 7));
     if (m) add(m, t);
@@ -102,6 +106,7 @@ export function summarise(all: TripFigures[], fy: number | null): Summary {
     months: [...months].map(([key, s]) => ({ key, label: monthLabel(key), ...s })),
     bySupplier: [...suppliers].map(([name, s]) => ({ name, ...s })).sort(byProfit),
     byDestination: [...places.values()].map(({ name, sums }) => ({ name, ...sums })).sort(byProfit),
+    byPaidTo: (["ju", "supplier"] as PaidTo[]).filter((p) => paid[p].trips > 0).map((p) => ({ paidTo: p, name: p === "ju" ? "Paid to Journeys Unlimited" : "Paid to the supplier directly", ...paid[p] })),
   };
 }
 

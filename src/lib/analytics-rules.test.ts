@@ -56,3 +56,16 @@ describe("summary", () => {
     expect(s.bySupplier.map((x) => x.name)).toEqual(["Travel Dilse", "No supplier recorded", "Soul 2 Soul"]);
   });
 });
+
+describe("who the customer paid", () => {
+  it("splits trips paid to Journeys Unlimited from those paid to the supplier directly, with profit the same", () => {
+    const direct: TripFigures = { day: "2026-09-10", destinations: "Goa", money: { paidTo: "supplier", revenue: aud(7556), cost: aud(7556), commission: aud(600) } };
+    const s = summarise([trip("2026-08-01", 10000, 8000, 0), direct], 2026);
+    expect(s.totals.profit).toBe(2600);
+    expect(s.byPaidTo.map((r) => [r.paidTo, r.trips, r.revenue, r.profit])).toEqual([
+      ["ju", 1, 10000, 2000],
+      ["supplier", 1, 7556, 600],
+    ]);
+    expect(summarise([trip("2026-08-01", 10000, 8000, 0)], 2026).byPaidTo.map((r) => r.paidTo)).toEqual(["ju"]);
+  });
+});

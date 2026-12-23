@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MONEY_LABEL, type MoneyField, readAmount, readRate, toAud, TRIP_CURRENCIES } from "@/lib/money-rules";
+import { type MoneyField, moneyLabel, PAID_TO_LABEL, readAmount, readRate, toAud, TRIP_CURRENCIES } from "@/lib/money-rules";
+import type { PaidTo } from "@/lib/types";
 
 export interface MoneyStart {
   amount?: string;
@@ -17,7 +18,7 @@ const aud = (n: number) => `AUD ${n.toLocaleString("en-AU", { minimumFractionDig
  * One amount: the number, its currency and, for another currency, the exchange rate, with the AUD
  * value beside it. The bank's rate for `day` is filled in until someone types their own.
  */
-function MoneyLine({ field, day, start, signed, required, hint, suggestCurrency }: { field: MoneyField; day?: string; start?: MoneyStart; signed: boolean; required: boolean; hint: string; suggestCurrency?: string }) {
+function MoneyLine({ field, label, day, start, signed, required, hint, suggestCurrency }: { field: MoneyField; label: string; day?: string; start?: MoneyStart; signed: boolean; required: boolean; hint: string; suggestCurrency?: string }) {
   const [amount, setAmount] = useState(start?.amount ?? "");
   const [currency, setCurrency] = useState(start?.currency ?? "AUD");
   const [rate, setRate] = useState(start?.rate ?? "");
@@ -74,7 +75,7 @@ function MoneyLine({ field, day, start, signed, required, hint, suggestCurrency 
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs text-muted">
-        {MONEY_LABEL[field]}
+        {label}
         {required ? "" : " (optional)"}
       </span>
       <div className="flex flex-wrap items-center gap-2">
@@ -87,7 +88,7 @@ function MoneyLine({ field, day, start, signed, required, hint, suggestCurrency 
           placeholder={signed ? "e.g. 500 or -200" : "e.g. 8,400"}
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          aria-label={MONEY_LABEL[field]}
+          aria-label={label}
         />
         <select
           className="field w-24"
@@ -98,7 +99,7 @@ function MoneyLine({ field, day, start, signed, required, hint, suggestCurrency 
             setSource("");
             setRate("");
           }}
-          aria-label={`${MONEY_LABEL[field]}: currency`}
+          aria-label={`${label}: currency`}
         >
           {TRIP_CURRENCIES.map((c) => (
             <option key={c}>{c}</option>
@@ -117,7 +118,7 @@ function MoneyLine({ field, day, start, signed, required, hint, suggestCurrency 
                 setRate(e.target.value);
                 setSource("typed");
               }}
-              aria-label={`${MONEY_LABEL[field]}: how many ${currency} make 1 AUD`}
+              aria-label={`${label}: how many ${currency} make 1 AUD`}
             />
             {currency}
           </label>
@@ -136,21 +137,59 @@ function MoneyLine({ field, day, start, signed, required, hint, suggestCurrency 
   );
 }
 
-/** The trip's revenue, supplier cost and commission. `day` is the day the trip ended (for the rates). */
-export function TripMoneyFields({ day, start, costCurrency }: { day?: string; start?: Partial<Record<MoneyField, MoneyStart>>; costCurrency?: string }) {
+/**
+ * Who the customer paid, then the trip's amounts. Paid to Journeys Unlimited: revenue, supplier
+ * cost and commission. Paid to the supplier directly: what the customer paid the supplier (which
+ * is also the supplier cost) and the commission the supplier paid back. `day` is the day the trip
+ * ended (for the rates).
+ */
+export function TripMoneyFields({ day, start, costCurrency, paidTo: startPaidTo }: { day?: string; start?: Partial<Record<MoneyField, MoneyStart>>; costCurrency?: string; paidTo?: PaidTo }) {
+  const [paidTo, setPaidTo] = useState<PaidTo>(startPaidTo ?? "ju");
+  const direct = paidTo === "supplier";
   return (
     <div className="flex flex-col gap-4">
-      <MoneyLine field="revenue" day={day} start={start?.revenue} signed={false} required hint="What the customer paid in all. Put 0 if you don't know." />
+      <fieldset className="flex flex-col gap-1">
+        <legend className="text-xs text-muted">Who did the customer pay?</legend>
+        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          {(["ju", "supplier"] as PaidTo[]).map((p) => (
+            <label key={p} className="flex items-center gap-2">
+              <input type="radio" name="paidTo" value={p} checked={paidTo === p} onChange={() => setPaidTo(p)} />
+              {PAID_TO_LABEL[p]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <MoneyLine
-        field="cost"
+        field="revenue"
+        label={moneyLabel("revenue", paidTo)}
         day={day}
-        start={start?.cost ?? (costCurrency ? { currency: costCurrency } : undefined)}
-        suggestCurrency={costCurrency}
+        start={start?.revenue ?? (direct && costCurrency ? { currency: costCurrency } : undefined)}
+        suggestCurrency={direct ? costCurrency : undefined}
         signed={false}
         required
-        hint="What Journeys Unlimited paid the supplier for this trip. Put 0 if nothing was paid."
+        hint={direct ? "The whole trip, in the currency the customer paid the supplier. It counts as what went to the supplier too, so it isn't typed twice. Put 0 if you don't know." : "What the customer paid in all. Put 0 if you don't know."}
       />
-      <MoneyLine field="commission" day={day} start={start?.commission} signed required hint="Earned on the trip. Use a minus sign for commission paid out, like -200. Put 0 if there was none." />
+      {!direct && (
+        <MoneyLine
+          field="cost"
+          label={moneyLabel("cost")}
+          day={day}
+          start={start?.cost ?? (costCurrency ? { currency: costCurrency } : undefined)}
+          suggestCurrency={costCurrency}
+          signed={false}
+          required
+          hint="What Journeys Unlimited paid the supplier for this trip. Put 0 if nothing was paid."
+        />
+      )}
+      <MoneyLine
+        field="commission"
+        label={moneyLabel("commission", paidTo)}
+        day={day}
+        start={start?.commission}
+        signed
+        required
+        hint={direct ? "What the supplier paid Journeys Unlimited for this trip. Put 0 if there was none." : "Earned on the trip. Use a minus sign for commission paid out, like -200. Put 0 if there was none."}
+      />
     </div>
   );
 }

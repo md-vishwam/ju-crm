@@ -4,7 +4,7 @@ import { collections } from "./db";
 import { ecbRate } from "./fx";
 import { type MoneyField, moneyHistory, readLine } from "./money-rules";
 import type { Session } from "./session";
-import type { TripMoney } from "./types";
+import type { PaidTo, TripMoney } from "./types";
 
 /**
  * Reads the three trip amounts from a form. A currency other than AUD with no typed rate gets the
@@ -12,7 +12,10 @@ import type { TripMoney } from "./types";
  */
 export async function readTripMoney(get: (key: string) => string, day: string, today: string): Promise<Omit<TripMoney, "updatedAt" | "updatedBy">> {
   const out: Partial<Record<MoneyField, TripMoney["revenue"]>> = {};
-  for (const field of ["revenue", "cost", "commission"] as MoneyField[]) {
+  const paidTo: PaidTo = get("paidTo") === "supplier" ? "supplier" : "ju";
+  // Paid to the supplier directly: what went to the supplier is what the customer paid, so it isn't typed twice.
+  const fields: MoneyField[] = paidTo === "supplier" ? ["revenue", "commission"] : ["revenue", "cost", "commission"];
+  for (const field of fields) {
     const line = { amount: get(`${field}Amount`), currency: get(`${field}Currency`) || "AUD", rate: get(`${field}Rate`), rateSource: get(`${field}RateSource`), rateDate: get(`${field}RateDate`) };
     let lookup: { rate: number; date: string } | null = null;
     // Ask the bank only when it is needed: another currency, an amount, and no rate typed.
@@ -21,7 +24,7 @@ export async function readTripMoney(get: (key: string) => string, day: string, t
     if (!r.ok) throw new CrmError(r.error);
     if (r.value) out[field] = r.value;
   }
-  return { revenue: out.revenue!, cost: out.cost!, commission: out.commission! };
+  return { paidTo, revenue: out.revenue!, cost: paidTo === "supplier" ? { ...out.revenue! } : out.cost!, commission: out.commission! };
 }
 
 /** Saves a trip's money (and, when given, the supplier used), and writes it in the history. */

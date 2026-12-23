@@ -114,8 +114,13 @@ export interface TripAmount {
   aud: number;
 }
 
+/** Who the customer paid: Journeys Unlimited, or the supplier directly (who then pays a commission). */
+export type PaidTo = "ju" | "supplier";
+
 /** What a trip brought in and cost. Profit = revenue - cost + commission, in AUD. */
 export interface TripMoney {
+  /** Missing on older records: Journeys Unlimited. With "supplier", cost is the same as revenue. */
+  paidTo?: PaidTo;
   /** What the customer paid for the trip. 0 means not known. */
   revenue: TripAmount;
   /** What Journeys Unlimited paid the supplier. 0 when nothing was paid. */

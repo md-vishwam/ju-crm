@@ -1263,11 +1263,24 @@ const PHASES = {
     const added = await admin.submit("/customers/past", 'name="destinations"', { ...again, dupChoice: `use:${c._id}` }, "Add past trip");
     check("choosing the customer on file adds the trip to them", (await count()) === 2 && added.path.startsWith(`/customers/${c._id}`) && !(await col("customers").findOne({ name: "Test Past Again" })), added.path);
 
+    // The customer paid the supplier directly: the amount is typed once, and the supplier paid us a commission.
+    const dir = await admin.submit(`/customers/past?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (direct test)", dateFrom: plus(-40), dateTo: plus(-33), adults: "2", children: "0", source: "referral", referredBy: "Asha (test)", tripType: "holiday", paidTo: "supplier", revenueAmount: "100,000", revenueCurrency: "INR", revenueRate: "50", revenueRateSource: "typed", commissionAmount: "150", commissionCurrency: "AUD" }, "Add past trip");
+    const d = await col("inquiries").findOne({ customerId: c._id, destinations: "Goa (direct test)" });
+    const dHist = d ? (await col("activity").find({ inquiryId: d._id }).sort({ at: -1 }).limit(1).next())?.text : "";
+    check(
+      "a trip paid to the supplier directly keeps one amount as both what the customer paid and the supplier cost, and the profit is the commission",
+      dir.text.includes("Past trip added.") && d?.money?.paidTo === "supplier" && d.money.revenue.aud === 2000 && d.money.cost.aud === 2000 && d.money.cost.currency === "INR" && d.money.commission.aud === 150 && dHist === "Trip money: the customer paid the supplier directly INR 100,000 (AUD 2,000 at 50), commission AUD 150. Profit AUD 150.",
+      `${JSON.stringify(d?.money ?? {}).slice(0, 300)} | ${dHist}`,
+    );
+    const dPage = await admin.get(`/inquiries/${d?._id}`);
+    check("its trip page says the customer paid the supplier directly", dPage.text.includes("The supplier directly") && dPage.text.includes("Total the customer paid the supplier") && dPage.text.includes("Commission the supplier paid us") && dPage.text.includes("AUD 150"), dPage.text.slice(0, 300));
+
     // Analytics: admins only, adding up the trips that have money.
     const an = await admin.get(`/analytics?fy=all`);
     check(
-      "Analytics adds up revenue, supplier cost and profit, flags the trip with revenue 0, and lists by supplier and destination",
-      an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && an.text.includes("revenue entered as 0") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
+      "Analytics adds up revenue, supplier cost and profit, splits out trips paid to suppliers directly, flags the trip with revenue 0, and lists by supplier and destination",
+      an.text.includes("Who the customer paid") && an.text.includes("Paid to the supplier directly") && an.text.includes("$2,150") && an.text.includes("$11,000") && an.text.includes("$2,000 of it paid to suppliers directly") &&
+        an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && an.text.includes("revenue entered as 0") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
       an.text.slice(0, 500),
     );
     const staff = new Browser("staff");

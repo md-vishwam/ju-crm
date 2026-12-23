@@ -1,7 +1,7 @@
 import { saveTripMoneyAction } from "../actions";
 import { PendingButton } from "@/components/pending-button";
 import { type MoneyStart, TripMoneyFields } from "@/components/trip-money-fields";
-import { MONEY_LABEL, type MoneyField, amountLine, profitAud } from "@/lib/money-rules";
+import { type MoneyField, amountLine, moneyLabel, PAID_TO_LABEL, profitAud } from "@/lib/money-rules";
 import { money } from "@/lib/quote-rules";
 import type { InquiryDoc, TripAmount } from "@/lib/types";
 
@@ -11,9 +11,11 @@ const asStart = (a?: TripAmount): MoneyStart | undefined =>
 /** On a trip that has happened: what it brought in and cost, and the profit. */
 export function TripMoneyBox({ i, suppliers, today }: { i: InquiryDoc; suppliers: { _id: string; name: string; currency?: string }[]; today: string }) {
   const m = i.money;
+  const paidTo = m?.paidTo ?? "ju";
+  // Paid to the supplier directly, the supplier cost is the same amount, so it isn't shown twice.
   const rows: [MoneyField, TripAmount | undefined][] = [
     ["revenue", m?.revenue],
-    ["cost", m?.cost],
+    ...(paidTo === "supplier" ? [] : ([["cost", m?.cost]] as [MoneyField, TripAmount | undefined][])),
     ["commission", m?.commission],
   ];
   return (
@@ -21,9 +23,13 @@ export function TripMoneyBox({ i, suppliers, today }: { i: InquiryDoc; suppliers
       <h2 className="font-display text-xl text-navy">Trip money</h2>
       {m ? (
         <dl className="mt-3 flex flex-col gap-2 text-sm">
+          <div className="flex flex-wrap justify-between gap-x-4">
+            <dt className="text-muted">The customer paid</dt>
+            <dd>{PAID_TO_LABEL[paidTo]}</dd>
+          </div>
           {rows.map(([f, a]) => (
             <div key={f} className="flex flex-wrap justify-between gap-x-4">
-              <dt className="text-muted">{MONEY_LABEL[f]}</dt>
+              <dt className="text-muted">{moneyLabel(f, paidTo)}</dt>
               <dd>{a ? amountLine(a) : "Not recorded"}</dd>
             </div>
           ))}
@@ -55,7 +61,8 @@ export function TripMoneyBox({ i, suppliers, today }: { i: InquiryDoc; suppliers
           <TripMoneyFields
             day={i.dateTo ?? today}
             costCurrency={suppliers.find((s) => s._id === i.supplierId)?.currency}
-            start={{ revenue: asStart(m?.revenue), cost: asStart(m?.cost), commission: asStart(m?.commission) }}
+            paidTo={m?.paidTo}
+            start={{ revenue: asStart(m?.revenue), cost: paidTo === "supplier" ? undefined : asStart(m?.cost), commission: asStart(m?.commission) }}
           />
           <div>
             <PendingButton pendingLabel="Saving…" className="btn-line">

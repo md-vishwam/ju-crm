@@ -152,6 +152,7 @@ export function PastForm({ customer, suppliers, today }: { customer?: { id: stri
           day={dateTo || undefined}
           costCurrency={suppliers.find((s) => s.id === supplierId)?.currency}
           start={{ revenue: line("revenue"), cost: v("costAmount") || v("costCurrency") ? line("cost") : undefined, commission: line("commission") }}
+          paidTo={v("paidTo") === "supplier" ? "supplier" : undefined}
         />
       </section>
 

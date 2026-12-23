@@ -19,10 +19,13 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub?:
   );
 }
 
-function Table({ title, first, rows }: { title: string; first: string; rows: (Sums & { name: string })[] }) {
+function Table({ title, about, first, rows }: { title: string; about?: string; first: string; rows: (Sums & { name: string })[] }) {
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="font-display text-xl text-navy">{title}</h2>
+      <div>
+        <h2 className="font-display text-xl text-navy">{title}</h2>
+        {about && <p className="text-xs text-muted">{about}</p>}
+      </div>
       <div className="overflow-x-auto rounded-2xl border border-line bg-card">
         <table className="w-full text-left text-sm">
           <thead className="bg-navy text-sand">
@@ -33,6 +36,7 @@ function Table({ title, first, rows }: { title: string; first: string; rows: (Su
               <th className="px-4 py-2.5 text-right font-semibold">Supplier cost</th>
               <th className="px-4 py-2.5 text-right font-semibold">Commission</th>
               <th className="px-4 py-2.5 text-right font-semibold">Profit</th>
+              <th className="px-4 py-2.5 text-right font-semibold">Margin</th>
             </tr>
           </thead>
           <tbody>
@@ -44,6 +48,7 @@ function Table({ title, first, rows }: { title: string; first: string; rows: (Su
                 <td className="px-4 py-2.5 text-right tabular-nums">{aud(r.cost)}</td>
                 <td className="px-4 py-2.5 text-right tabular-nums">{aud(r.commission)}</td>
                 <td className={`px-4 py-2.5 text-right font-semibold tabular-nums ${r.profit < 0 ? "text-red-800" : ""}`}>{aud(r.profit)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums">{marginPct(r) === null ? "–" : `${marginPct(r)}%`}</td>
               </tr>
             ))}
           </tbody>
@@ -64,6 +69,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const fy = asked === "all" ? null : asked && /^\d{4}$/.test(asked) && years.includes(Number(asked)) ? Number(asked) : fyOf(today);
   const s = summarise(trips, fy);
   const margin = marginPct(s.totals);
+  const direct = s.byPaidTo.find((r) => r.paidTo === "supplier");
   const range = fy !== null ? fyRange(fy) : null;
 
   return (
@@ -106,7 +112,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <Tile label="Revenue" value={aud(s.totals.revenue)} sub={`${s.totals.trips} ${s.totals.trips === 1 ? "trip" : "trips"}`} />
+            <Tile
+              label="Revenue"
+              value={aud(s.totals.revenue)}
+              sub={`${s.totals.trips} ${s.totals.trips === 1 ? "trip" : "trips"}${direct ? `. ${aud(direct.revenue)} of it paid to suppliers directly` : ""}`}
+            />
             <Tile label="Paid to suppliers" value={aud(s.totals.cost)} />
             <Tile label="Commission" value={aud(s.totals.commission)} />
             <Tile label="Profit" value={aud(s.totals.profit)} sub={margin !== null ? `${margin}% of revenue` : undefined} tone={s.totals.profit < 0 ? "bad" : undefined} />
@@ -125,6 +135,14 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             <ProfitChart months={s.months} />
           </section>
 
+          {s.byPaidTo.some((r) => r.paidTo === "supplier") && (
+            <Table
+              title="Who the customer paid"
+              about="When the customer paid the supplier directly, the whole trip counts as revenue and as supplier cost, so the profit is the commission and the margin looks lower."
+              first="Paid to"
+              rows={s.byPaidTo}
+            />
+          )}
           <Table title="By supplier" first="Supplier" rows={s.bySupplier} />
           <Table title="By destination" first="Destination" rows={s.byDestination} />
         </>

@@ -1,6 +1,6 @@
 import { isDay } from "./inquiry-rules";
 import { money } from "./quote-rules";
-import type { TripAmount, TripMoney } from "./types";
+import type { PaidTo, TripAmount, TripMoney } from "./types";
 
 /**
  * Trip money with no database or network, so it can be tested: reading the three amounts from a
@@ -11,6 +11,18 @@ import type { TripAmount, TripMoney } from "./types";
 export const TRIP_CURRENCIES = ["AUD", "INR", "USD", "NZD", "SGD", "EUR", "GBP", "IDR", "THB", "MYR", "LKR", "AED"];
 
 export type MoneyField = "revenue" | "cost" | "commission";
+/** Who the customer paid, in words. */
+export const PAID_TO_LABEL: Record<PaidTo, string> = { ju: "Journeys Unlimited", supplier: "The supplier directly" };
+
+/** The labels when the customer paid the supplier directly. */
+export const DIRECT_LABEL: Record<MoneyField, string> = {
+  revenue: "Total the customer paid the supplier",
+  cost: "Total paid to the supplier",
+  commission: "Commission the supplier paid us",
+};
+
+export const moneyLabel = (field: MoneyField, paidTo: PaidTo = "ju") => (paidTo === "supplier" ? DIRECT_LABEL : MONEY_LABEL)[field];
+
 export const MONEY_LABEL: Record<MoneyField, string> = {
   revenue: "Total amount paid for the trip (revenue)",
   cost: "Total paid to the supplier",
@@ -99,7 +111,8 @@ export function amountLine(a: TripAmount): string {
 }
 
 /** The history line when trip money is saved. */
-export function moneyHistory(m: Pick<TripMoney, "revenue" | "cost" | "commission">): string {
+export function moneyHistory(m: Pick<TripMoney, "revenue" | "cost" | "commission" | "paidTo">): string {
+  if (m.paidTo === "supplier") return `Trip money: the customer paid the supplier directly ${amountLine(m.revenue)}, commission ${amountLine(m.commission)}. Profit ${money(profitAud(m), "AUD")}.`;
   const parts = [`revenue ${amountLine(m.revenue)}`];
   parts.push(`supplier ${amountLine(m.cost)}`, `commission ${amountLine(m.commission)}`);
   return `Trip money: ${parts.join(", ")}. Profit ${money(profitAud(m), "AUD")}.`;
