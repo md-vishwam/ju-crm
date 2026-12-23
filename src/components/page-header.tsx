@@ -33,7 +33,7 @@ export function PageHeader({
         </div>
         {about && <p className="mt-1 text-sm text-muted">{about}</p>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap gap-2 sm:shrink-0">{actions}</div>}
     </div>
   );
 }
