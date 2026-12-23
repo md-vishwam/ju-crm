@@ -20,7 +20,7 @@ export function TripDocsBox({ i, isAdmin, filesOn }: { i: InquiryDoc; isAdmin: b
         </div>
       </dl>
       <form action={supplierRefAction} className="mt-3 flex flex-wrap items-end gap-2">
-        <input type="hidden" name="inquiryId" value={i._id} />
+        <input type="hidden" name="id" value={i._id} />
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium">
           Supplier&apos;s reference
           <input className="field" name="supplierRef" maxLength={60} defaultValue={i.supplierRef ?? ""} placeholder="Their booking number, if they gave one" />
@@ -49,7 +49,7 @@ export function TripDocsBox({ i, isAdmin, filesOn }: { i: InquiryDoc; isAdmin: b
                 <details className="text-xs">
                   <summary className="cursor-pointer font-semibold text-red-800 underline">Delete</summary>
                   <form action={removeTripDocumentAction} className="mt-1 flex flex-wrap items-center gap-2">
-                    <input type="hidden" name="inquiryId" value={i._id} />
+                    <input type="hidden" name="id" value={i._id} />
                     <input type="hidden" name="docId" value={d.id} />
                     <span>Delete it for good? It can&apos;t be brought back.</span>
                     <PendingButton className="btn-line" pendingLabel="Deleting…">
@@ -67,7 +67,7 @@ export function TripDocsBox({ i, isAdmin, filesOn }: { i: InquiryDoc; isAdmin: b
         <summary className="cursor-pointer text-sm font-semibold text-navy">Add a document</summary>
         {filesOn ? (
           <form action={addTripDocumentAction} className="mt-3 flex flex-col gap-3">
-            <input type="hidden" name="inquiryId" value={i._id} />
+            <input type="hidden" name="id" value={i._id} />
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-sm font-medium">
                 What it is
