@@ -939,7 +939,7 @@ const PHASES = {
         .reduce((at, want) => (at < 0 ? at : lines.findIndex((l, n) => n >= at && l.startsWith(want)) < 0 ? -1 : lines.findIndex((l, n) => n >= at && l.startsWith(want)) + 1), 0) > 0,
       lines.join(" | ").slice(0, 900),
     );
-    check("an approved inquiry keeps both lists but offers nothing more to add", approved.text.includes("Itinerary v1") && approved.text.includes("Test Rounds Supplier (test)") && !approved.html.includes('name="supplierId"') && !approved.html.includes('name="fromRequestId"') && !approved.html.includes('name="answer"'));
+    check("an approved inquiry keeps both lists but offers nothing more to add", approved.text.includes("Itinerary v1") && approved.text.includes("Test Rounds Supplier (test)") && !approved.text.includes("Ask a supplier") && !approved.html.includes('name="supplierId" required') && !approved.html.includes('name="fromRequestId"') && !approved.html.includes('name="answer"'));
   },
 
   // ------------------------------------------------------------ the customer's private link (w, x; y is run by itself with a made-up email key)
