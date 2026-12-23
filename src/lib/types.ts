@@ -220,6 +220,7 @@ export interface TripDoc {
   dateFrom: string; // YYYY-MM-DD
   dateTo: string;
   tripType: TripType;
+  departureCity?: string;
   adults?: number;
   children?: number;
   /** Which of the customer's travellers are going. */

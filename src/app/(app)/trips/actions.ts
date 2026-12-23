@@ -53,6 +53,7 @@ export async function saveTripAction(f: FormData) {
         dateFrom: str(f, "dateFrom"),
         dateTo: str(f, "dateTo"),
         tripType: str(f, "tripType"),
+        departureCity: str(f, "departureCity"),
         adults: str(f, "adults"),
         children: str(f, "children"),
         travellerIds: f.getAll("travellerIds").filter((v): v is string => typeof v === "string"),

@@ -55,6 +55,7 @@ export function changedTripFields(before: Partial<TripDoc>, after: Partial<TripD
     ["dates", ["dateFrom", "dateTo"]],
     ["travellers", ["adults", "children", "travellerIds"]],
     ["kind of trip", ["tripType"]],
+    ["leaving from", ["departureCity"]],
     ["how they found us", ["source", "referredBy"]],
     ["notes", ["notes"]],
   ];

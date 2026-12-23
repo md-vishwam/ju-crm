@@ -46,6 +46,9 @@ export default async function EditTripPage({ params, searchParams }: { params: P
               <input className="field" type="date" name="dateTo" required defaultValue={t.dateTo} />
             </Field>
           </div>
+          <Field label="Leaving from (optional)" className="sm:max-w-xs">
+            <input className="field" name="departureCity" maxLength={80} defaultValue={t.departureCity} placeholder="Sydney" />
+          </Field>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             <Field label="Adults">
               <input className="field" type="number" name="adults" min={0} max={99} inputMode="numeric" defaultValue={t.adults} />

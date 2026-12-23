@@ -43,6 +43,7 @@ async function main() {
       dateFrom,
       dateTo: (i.dateTo as string | undefined) ?? dateFrom,
       tripType: i.tripType as TripDoc["tripType"],
+      departureCity: i.departureCity as string | undefined,
       adults: i.adults as number | undefined,
       children: i.children as number | undefined,
       travellerIds: (i.travellerIds as string[] | undefined) ?? [],
@@ -73,7 +74,10 @@ async function main() {
     } else {
       await c.activity.updateMany({ inquiryId: id }, { $set: { tripId: trip._id }, $unset: { inquiryId: "" } });
       await c.tasks.updateMany({ inquiryId: id }, { $set: { tripId: trip._id }, $unset: { inquiryId: "" } });
-      await c.activity.insertOne({ ...line, text: `Moved to Trips: trips are now kept apart from inquiries. It was listed as ${i.inquiryNo} before.` });
+      // A budget belongs to an inquiry, not a trip: it is written here so nothing typed is lost.
+      const budget = i.budget as { amount: number; per: "person" | "total" } | undefined;
+      const was = budget ? ` Budget noted then: AUD ${budget.amount.toLocaleString("en-AU")} ${budget.per === "person" ? "per person" : "in total"}.` : "";
+      await c.activity.insertOne({ ...line, text: `Moved to Trips: trips are now kept apart from inquiries. It was listed as ${i.inquiryNo} before.${was}` });
       await raw.deleteOne({ _id: id });
       direct += 1;
     }

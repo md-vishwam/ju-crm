@@ -47,6 +47,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
     ["Dates", `${datesText(t)}${n !== undefined ? ` (${n} night${n === 1 ? "" : "s"})` : ""}`],
     ["Travellers", `${partyText(t)}${going.length ? `: ${going.map((x) => travellerLabel(x, today)).join("; ")}` : ""}`],
     ["Kind of trip", TRIP_TYPE[t.tripType]],
+    ...(t.departureCity ? ([["Leaving from", t.departureCity]] as [string, React.ReactNode][]) : []),
     ["Supplier", t.supplierName ?? "Not recorded"],
     ["Supplier's reference", t.supplierRef ?? "Not recorded"],
     ["How they found us", `${SOURCE[t.source]}${t.referredBy ? ` (${t.referredBy})` : ""}`],
