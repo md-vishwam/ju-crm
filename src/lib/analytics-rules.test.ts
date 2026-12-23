@@ -69,3 +69,12 @@ describe("who the customer paid", () => {
     expect(summarise([trip("2026-08-01", 10000, 8000, 0)], 2026).byPaidTo.map((r) => r.paidTo)).toEqual(["ju"]);
   });
 });
+
+describe("trips that are not finished, or were called off", () => {
+  it("counts them with whatever money is on them, and says how many there are", () => {
+    const going: TripFigures = { day: "2027-01-12", booked: true, destinations: "Kerala", money: { revenue: aud(13000), cost: aud(11000), commission: aud(0) } };
+    const off: TripFigures = { day: "2026-11-02", cancelled: true, destinations: "Bali", money: { revenue: aud(500), cost: aud(0), commission: aud(0) } };
+    const s = summarise([trip("2026-08-01", 10000, 8000, 0), going, off], 2026);
+    expect([s.booked, s.cancelled, s.totals.trips, s.totals.profit]).toEqual([1, 1, 3, 4500]);
+  });
+});

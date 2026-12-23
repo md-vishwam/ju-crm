@@ -42,6 +42,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
   const wa = phone ? whatsappLink(phone) : null;
   const option = quote?.options?.find((o) => o.id === quote.acceptedOptionId);
   const others = theirs.filter((o) => o._id !== t._id);
+  const when = tripWhen(t, today);
 
   const facts: [string, React.ReactNode][] = [
     ["Dates", `${datesText(t)}${n !== undefined ? ` (${n} night${n === 1 ? "" : "s"})` : ""}`],
@@ -83,7 +84,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
         about={
           <>
             {t.tripNo}
-            {t.supplierRef ? ` · supplier ref ${t.supplierRef}` : ""} · {tripWhen(t, today).toLowerCase()} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(t, team).replace("Nobody yet", "nobody yet")}
+            {t.supplierRef ? ` · supplier ref ${t.supplierRef}` : ""} · {when[0].toLowerCase() + when.slice(1)} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(t, team).replace("Nobody yet", "nobody yet")}
           </>
         }
         actions={
