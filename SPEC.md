@@ -24,11 +24,12 @@ The same words as ju-tap wherever they fit.
 
 | Word | Meaning |
 |---|---|
-| Inquiry | A customer asking about a trip. |
+| Inquiry | A customer asking about a trip, and the talking, itineraries and quotes that follow. No money changes hands and nothing is booked on an inquiry. It is New, Open, Won or Lost. |
+| Trip | What a won inquiry becomes: money starts changing hands and bookings are made. A trip can also be added directly when it was booked or taken outside JU Customers. It is In progress, In transit, Travelled or Cancelled. |
 | Package | A ready-made itinerary in Pathik's library. No prices. |
 | Itinerary | A customer's own version: a package copied to the inquiry and changed for them, or built from nothing. No prices yet. |
 | Quote | The agreed itinerary with a price, sent to the customer. |
-| Booking | An approved quote. (Pathik first called this a "package"; in both apps a package is the library item.) |
+| Booking | One item booked for a trip (a hotel, a transfer, a tour), from stage 2. (Pathik first called an approved quote a "package"; in both apps a package is the library item.) |
 | Supplier | A partner agent or company that provides itineraries and prices. |
 
 ## 3. Pathik's flow
@@ -65,11 +66,17 @@ Built so far: all of stage 1 (1 to 7), plus the supplier list. Next: the go-live
 5. **Sending.** A private link that shows the Journeys Unlimited file and the options, where the customer approves one option or asks for changes; and email from operations@journeysunlimited.au. The PDF is the file Pathik uploaded.
 6. **Follow-ups.** Due today, overdue, waiting on supplier, waiting on customer, with days waiting.
 7. **Team.** Who looks after each inquiry, handing over, tasks and notes for each other (asked for on 21 Dec 2026, with Apurva likely to join).
-8. **Past and booked trips, and trip money** (asked for on 22 and 23 Dec 2026). Customers have a first and a last name. A trip that has already happened, or is booked and paid, can be added one by one without the inquiry route. A past trip is kept as Travelled; a booked one as Approved, and the nightly job moves it to Travelled the day after it ends (as it does any Approved trip whose end date has passed). Booked trips count in Analytics in the month they end. Every Travelled trip records its money: the revenue, what was paid to the supplier, and the commission (a minus number when Journeys Unlimited paid one out), each in its own currency. All three are required; 0 is a real answer (revenue 0 means not known). The form asks who the customer paid: Journeys Unlimited, or the supplier directly. Paid directly, the amount is typed once and counts as both revenue and supplier cost, so the profit is the commission the supplier paid; Analytics shows these trips separately. The AUD value uses the European Central Bank rate for the day the trip ended, or a rate typed over it, and is kept fixed once saved. Profit = revenue − supplier cost + commission.
-10. **Trip references and documents** (asked for on 23 Dec 2026). A trip gets a JU trip number (JU-2026-001, by the year it was booked) once it is Approved or Travelled, however it got there, and can hold the supplier's own booking reference; both show on the trip, in lists and in search. Any trip, past ones included, can hold documents (quote, invoice, receipt, ticket, itinerary, other) as PDF, Word or pictures up to 4 MB each. All staff can see and add them; only admins delete. Passports are never added here.
-9. **Analytics** (admins only). Revenue, supplier cost, commission and profit for an Australian financial year (July to June) or all time: totals, two monthly charts, and tables by supplier and by destination. It says how many Travelled trips have no money recorded, and how many have revenue 0.
+8. **Inquiries and trips are two things** (asked for on 23 Dec 2026; this replaces the Approved and Travelled stages).
+   - **An inquiry** is the talking and quoting. Its tabs are New (nothing done yet), Open (being worked on, each with its status), Won and Lost. A New inquiry becomes Open at the first thing done on it: packages sent, a supplier asked, a follow-up logged or a note written. When the customer accepts a quote the inquiry is Quote accepted, still an inquiry.
+   - **Won** is a button staff press, "Won: start the trip", which asks for the trip's dates and supplier. It closes the inquiry for good and starts a trip from it. From stage 2, raising the invoice does this.
+   - **A trip** has its own number (JU-2026-001, by the year it started), dates, travellers, supplier and supplier's reference, money, documents, tasks, notes, history and the person looking after it. It starts from a won inquiry, or is added directly with "+ Add a past or booked trip" when it was booked or taken with no inquiry.
+   - **A trip's status follows its dates:** In progress until the day it starts, In transit until the day it ends, Travelled from the day after. Nothing is pressed and no overnight job is involved. Cancelled is recorded by hand with a reason, and can be undone; a cancelled trip stays on record with its money.
+   - A customer has a list of inquiries and a list of trips.
+9. **Trip money.** The revenue, what was paid to the supplier, and the commission (a minus number when Journeys Unlimited paid one out), each in its own currency. All three are required when the money is filled in; 0 is a real answer (revenue 0 means not known). A trip added directly records it straight away; a trip won from an inquiry records it when it is known, and from stage 2 payments fill it in. The form asks who the customer paid: Journeys Unlimited, or the supplier directly. Paid directly, the amount is typed once and counts as both revenue and supplier cost, so the profit is the commission the supplier paid. The AUD value uses the European Central Bank rate for the day the trip ends, or a rate typed over it, and is kept fixed once saved. Profit = revenue − supplier cost + commission.
+10. **Trip documents.** Any trip, past ones included, can hold documents (quote, invoice, receipt, ticket, itinerary, other) as PDF, Word or pictures up to 4 MB each. All staff can see and add them; only admins delete. Passports are never added here.
+11. **Analytics** (admins only). Revenue, supplier cost, commission and profit from trips, for an Australian financial year (July to June) or all time: totals, two monthly charts, and tables by who the customer paid, by supplier and by destination. Each trip counts in the month it ends. It says how many trips have no money recorded, how many have revenue 0, how many have not ended yet, and how many are cancelled.
 
-Inquiry stages: New → Packages sent → With supplier → With customer → Itinerary agreed → Quote requested → Quote sent → Approved, or Lost with a reason. A hotel-only or group inquiry can skip straight to the quote.
+Inquiry statuses: New, then (under Open) In discussion → Packages sent → With supplier → With customer → Itinerary agreed → Quote requested → Quote sent → Quote accepted, then Won (it became a trip), or Lost with a reason. A hotel-only or group inquiry can skip straight to the quote.
 
 How customers, inquiries and follow-ups work (built 19 Dec 2026):
 
@@ -101,7 +108,7 @@ How rounds work (built 19 Dec 2026):
 - **A supplier request** records the supplier, whether it is for an itinerary or a price, what was asked, the day it was sent and, when the answer arrives, the day, their file and a line about it. A request can be cancelled; it is never deleted.
 - **A version** is the Journeys Unlimited file Pathik makes (as today, in Word), with a title, a note on what is in it or what changed, and the supplier answer it was made from. Without prices it is an itinerary; with prices it is a quote. It can be saved first and sent later, or saved and marked as sent in one go. A version made by mistake can be discarded before it is sent.
 - **A sent version never changes.** The customer's answer is recorded on it: accepted, or what they want changed. The next round is a new version. Sending a newer version marks an older unanswered one as replaced.
-- **The stage moves by itself:** asking for an itinerary → With supplier; asking for a price → Quote requested; an itinerary sent → With customer; a quote sent → Quote sent; an itinerary accepted → Itinerary agreed; a quote accepted → Approved. Any stage can still be chosen by hand.
+- **The stage moves by itself:** asking for an itinerary → With supplier; asking for a price → Quote requested; an itinerary sent → With customer; a quote sent → Quote sent; an itinerary accepted → Itinerary agreed; a quote accepted → Quote accepted. Any open status can still be chosen by hand; Won is only reached by starting the trip.
 - **Whose move it is follows what is recorded, not only the stage.** When every supplier asked has answered, or the customer has answered every version sent, the inquiry is "your move" on the page and on Follow-ups, and the waiting clock starts again from that moment.
 - **Files** are the supplier's own and the Journeys Unlimited one, kept privately (see How it runs) and opened only by someone signed in. The customer sees the Journeys Unlimited file through their private link (below).
 
@@ -163,6 +170,8 @@ Decisions:
 - No customer logins.
 
 ### Stage 2: booking to travel
+
+Everything here happens on a trip (see item 8 above). Raising the first invoice is what turns a won inquiry into a trip, in place of the button. A trip that is In progress then has its own steps: invoice raised, part payments against a schedule, bookings made by the supplier as conditions are met, the final invoice paid, every booking made, and a final confirmation raised that confirms the trip. While it is In transit the customer may need support or ask for more, which can mean further payments and bookings until the journey is over.
 
 Customer and supplier payments fill in the trip's Trip money by themselves, so it is only typed by hand for past trips (decided 23 Dec 2026). Invoices with payment terms (the CRM produces the invoice PDF; a link to accounting software is to be looked at then), customer payments, supplier invoices and payments with the real exchange rate, margin, a booking per quote line, customer updates, passport details (collected only at booking, shown to few people, deleted after travel), changes during travel.
 

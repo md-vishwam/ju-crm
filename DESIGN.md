@@ -16,7 +16,7 @@ Every page starts with `<PageHeader>` (`src/components/page-header.tsx`). Never 
 
 ## 2. Adding things
 
-- A list page (Inquiries, Customers, Packages, Suppliers, People) adds things with a button in the
+- A list page (Inquiries, Trips, Customers, Packages, Suppliers, People) adds things with a button in the
   header, labelled `+ Add a …`. The button opens **its own page** (`/…/new`) with the form.
 - **Never an always-open add form on a list page.**
 - Small additions to one thing (a task, a note, a traveller, a supplier request) live **inside the
@@ -47,7 +47,16 @@ Every page starts with `<PageHeader>` (`src/components/page-header.tsx`). Never 
 - Staff screens are teal and coral (`.theme-staff`), so they never look like Partners (navy and gold).
 - Pages customers see (their private link, Plan a trip) are Journeys Unlimited navy and gold (`.theme-brand`).
 - Use the theme colours (`navy`, `gold`, `sand`, `card`, `line`, `ink`, `muted`). Never write a colour value in a component.
-- Status pills use the stage colours in `src/lib/inquiry-rules.ts`.
+- Status pills use the stage colours in `src/lib/inquiry-rules.ts` (inquiries) and `src/lib/trip-rules.ts` (trips).
+
+## 6a. Inquiries and trips
+
+- An **inquiry** is talking and quoting; a **trip** is what it becomes once it is won. They are separate
+  lists, pages and records. Never show trip things (money, documents, the JU trip number's details) on an
+  inquiry, or quoting things (packages, supplier requests, versions) on a trip: link to the other instead.
+- Both pages share the same boxes where they mean the same: `TeamBox` (who looks after it, tasks) and
+  `History` (notes and what happened), in `src/components`.
+- A trip's status is never chosen from a list: it follows the dates. Only Cancel is a button.
 
 ## 7. Words
 
