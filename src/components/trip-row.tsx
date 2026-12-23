@@ -9,9 +9,9 @@ export function TripLine({ row, today, showCustomer = true, owner }: { row: Trip
   const status = tripStatus(t, today);
   return (
     <Link href={`/trips/${t._id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-line bg-card px-4 py-3 text-sm hover:border-navy">
-      <span className="w-24 text-xs text-muted">
-        {t.tripNo}
-        {t.supplierRef && <span className="block">Ref {t.supplierRef}</span>}
+      <span className="w-28 text-xs text-muted">
+        <span className="whitespace-nowrap">{t.tripNo}</span>
+        {t.supplierRef && <span className="block break-words">Ref {t.supplierRef}</span>}
       </span>
       <span className="min-w-48 flex-1">
         <span className="font-semibold text-navy">{t.destinations}</span>

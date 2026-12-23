@@ -21,7 +21,8 @@ export function PageHeader({
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3 sm:flex-nowrap">
-      <div className="min-w-0 flex-1">
+      {/* On a phone the title block takes the whole width, so the actions drop below it instead of squeezing it. */}
+      <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
         {back && (
           <Link href={back.href} className="text-sm text-muted underline">
             ← {back.label}

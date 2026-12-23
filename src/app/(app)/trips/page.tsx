@@ -34,7 +34,7 @@ export default async function TripsPage({ searchParams }: { searchParams: Promis
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Trips"
-        about="A trip starts when an inquiry is won, or is added directly. Its money, documents and bookings are kept here, and its status follows its dates."
+        about="A trip starts when an inquiry is won, or is added directly. Its money and documents are kept here, and its status follows its dates."
         actions={
           <Link href="/trips/new" className="btn">
             + Add a past or booked trip
