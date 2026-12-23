@@ -1180,8 +1180,9 @@ const PHASES = {
     // Phase team1 left it with the other person; a run cut short may not have. Start from there.
     await col("inquiries").updateOne({ _id: (await inq())._id }, { $set: { ownerId: other._id } });
     const wrote = await admin.submit(iPage, 'aria-label="Note"', { text: "They called while you were out: prefer trains to flights.", forId: other._id }, "Add note");
-    const note = (await activity()).at(-1);
-    check("a note can be addressed to someone, and the history says it is not seen yet", note.kind === "note" && note.forId === other._id && !note.seenAt && wrote.text.includes("Note added for Test Staff.") && wrote.text.includes("For Test Staff, not seen yet"), wrote.text.slice(0, 200));
+    const note = (await activity()).filter((a) => a.kind === "note").at(-1);
+    check("a note can be addressed to someone, and the history says it is not seen yet", note?.forId === other._id && !note.seenAt && wrote.text.includes("Note added for Test Staff.") && wrote.text.includes("For Test Staff, not seen yet"), wrote.text.slice(0, 200));
+    check("writing a note is the first thing done on a New inquiry, so it becomes Open (In discussion), with the stage line after the note", (await inq()).stage === "in_discussion" && (await activity()).at(-1).text === "Stage: New → In discussion.", `${(await inq()).stage} | ${(await activity()).at(-1).text}`);
     const theirs = await staff.get("/");
     check("it shows on their Follow-ups under Notes for you, from who, and not on yours", section(theirs, "Notes for you").includes("prefer trains to flights") && section(theirs, "Notes for you").includes("From Test Admin") && !(await admin.get("/")).text.includes("prefer trains to flights"), section(theirs, "Notes for you").slice(0, 300));
     const seen = await staff.submit("/", `value="${note._id}"`, {}, "Seen");
@@ -1398,7 +1399,7 @@ const PHASES = {
 
     const again = { ...trip, firstName: "Test Past", lastName: "Again", destinations: "Kerala (past test)", contactOn: "", revenueAmount: "0", costAmount: "0", commissionAmount: "0" };
     const dup = await admin.submit("/trips/new", 'name="destinations"', again, "Add trip");
-    check("the same email again is caught before anything is saved, saying how many trips they have", (await count()) === 2 && !(await col("customers").findOne({ name: "Test Past Again" })) && dup.text.includes("This looks like someone already on file") && dup.text.includes("2 trips or inquiries"), dup.text.slice(0, 300));
+    check("the same email again is caught before anything is saved, saying how many trips they have", (await count()) === 2 && !(await col("customers").findOne({ name: "Test Past Again" })) && dup.text.includes("This looks like someone already on file") && dup.text.includes("2 trips or inquiries"), /already on file.{0,300}/.exec(dup.text)?.[0] ?? dup.text.slice(-400));
     const added = await admin.submit("/trips/new", 'name="destinations"', { ...again, dupChoice: `use:${c._id}` }, "Add trip");
     const kerala = await col("trips").findOne({ customerId: c._id, destinations: "Kerala (past test)" });
     check("choosing the customer on file adds the trip to them", (await count()) === 3 && added.path.startsWith(`/trips/${kerala?._id}`) && !(await col("customers").findOne({ name: "Test Past Again" })), added.path);
