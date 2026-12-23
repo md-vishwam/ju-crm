@@ -86,10 +86,10 @@ export function PastForm({ customer, suppliers, today }: { customer?: { id: stri
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Leaves or left on">
-            <input className="field" type="date" name="dateFrom" required max={today} defaultValue={v("dateFrom")} />
+            <input className="field" type="date" name="dateFrom" required defaultValue={v("dateFrom")} />
           </Field>
           <Field label="Back on">
-            <input className="field" type="date" name="dateTo" required max={today} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            <input className="field" type="date" name="dateTo" required value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">

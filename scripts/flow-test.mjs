@@ -1209,6 +1209,7 @@ const PHASES = {
     check("Customers offers to add a past customer, and no Add an inquiry button", list.text.includes("+ Add a past or booked trip") && !list.html.includes(`href="/inquiries/new"`), list.text.slice(0, 200));
     const form = await admin.get("/customers/past");
     check("the past customer form asks for first and last name, and for revenue, supplier cost and commission with their currencies", ["firstName", "lastName", "revenueAmount", "revenueCurrency", "costAmount", "costCurrency", "commissionAmount", "commissionCurrency"].every((n) => form.html.includes(`name="${n}"`)) && form.text.includes("Total amount paid for the trip (revenue)"), form.text.slice(0, 200));
+    check("the trip's dates can be in the future (a booked trip): the browser is not told to stop at today", /name="dateFrom"/.test(form.html) && !/name="date(From|To)"[^>]*max=/.test(form.html) && !/max="[^"]*"[^>]*name="date(From|To)"/.test(form.html), form.html.match(/<input[^>]*name="date(From|To)"[^>]*>/g)?.join(" "));
     const supplier = await col("suppliers").findOne({ name: /\(test\)$/, active: true });
     const trip = {
       firstName: "Test", lastName: "Past Example", phone: "", email: "test-past@example.invalid", destinations: "Rajasthan (past test)", dateFrom: plus(-200), dateTo: plus(-188), tripType: "holiday", adults: "2", children: "1", source: "referral", referredBy: "Asha (test)",
