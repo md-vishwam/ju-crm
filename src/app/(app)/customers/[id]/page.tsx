@@ -60,7 +60,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         actions={
           <>
             <Link href={`/customers/past?customer=${c._id}`} className="btn-line">
-              + Add a past trip
+              + Add a past or booked trip
             </Link>
             <Link href={`/inquiries/new?customer=${c._id}`} className="btn">
               + Add an inquiry

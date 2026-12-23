@@ -7,10 +7,10 @@ import { sydneyDay } from "./inquiry-rules";
 export async function tripFigures(): Promise<TripFigures[]> {
   const { inquiries } = await collections();
   const found = await inquiries
-    .find({ stage: "travelled", money: { $exists: true } }, { projection: { dateTo: 1, stageSince: 1, destinations: 1, supplierName: 1, money: 1 } })
+    .find({ stage: { $in: ["travelled", "approved"] }, money: { $exists: true } }, { projection: { stage: 1, dateTo: 1, stageSince: 1, destinations: 1, supplierName: 1, money: 1 } })
     .limit(20000)
     .toArray();
-  return found.map((i) => ({ day: i.dateTo ?? sydneyDay(i.stageSince), destinations: i.destinations, supplierName: i.supplierName, money: i.money! }));
+  return found.map((i) => ({ day: i.dateTo ?? sydneyDay(i.stageSince), booked: i.stage === "approved", destinations: i.destinations, supplierName: i.supplierName, money: i.money! }));
 }
 
 /** How many trips have happened with no money recorded: they are missing from Analytics. */

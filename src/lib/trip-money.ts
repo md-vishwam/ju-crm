@@ -32,7 +32,7 @@ export async function saveTripMoney(user: Pick<Session, "uid" | "name">, inquiry
   const { inquiries, suppliers, activity } = await collections();
   const i = await inquiries.findOne({ _id: inquiryId }, { projection: { customerId: 1, stage: 1 } });
   if (!i) throw new CrmError("Inquiry not found.");
-  if (i.stage !== "travelled") throw new CrmError("Trip money is kept for trips that have happened. Mark it as Travelled first.");
+  if (i.stage !== "travelled" && i.stage !== "approved") throw new CrmError("Trip money is kept for trips that are booked (Approved) or have happened (Travelled).");
   const now = new Date();
   const set: Record<string, unknown> = { money: { ...m, updatedAt: now, updatedBy: user.uid }, updatedAt: now, updatedBy: user.uid };
   const unset: Record<string, ""> = {};

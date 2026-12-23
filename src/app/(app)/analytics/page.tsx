@@ -76,7 +76,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Analytics"
-        about={`Revenue, supplier cost and profit from trips that have happened, in AUD. ${range ? `${fyLabel(fy!)}: ${formatDay(range.from)} to ${formatDay(range.to)}.` : "All time."} Each trip counts in the month it ended.`}
+        about={`Revenue, supplier cost and profit from trips that have happened or are booked, in AUD. ${range ? `${fyLabel(fy!)}: ${formatDay(range.from)} to ${formatDay(range.to)}.` : "All time."} Each trip counts in the month it ended.`}
       />
 
       <nav className="flex flex-wrap gap-2 text-sm" aria-label="Period">
@@ -90,6 +90,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         })}
       </nav>
 
+      {s.booked > 0 && (
+        <p className="text-sm text-muted">
+          Includes {s.booked === 1 ? "1 booked trip that hasn't" : `${s.booked} booked trips that haven't`} ended yet.
+        </p>
+      )}
       {(missing > 0 || s.unknownRevenue > 0) && (
         <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           {missing > 0 && (

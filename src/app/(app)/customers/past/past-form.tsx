@@ -80,15 +80,15 @@ export function PastForm({ customer, suppliers, today }: { customer?: { id: stri
       )}
 
       <section className="flex flex-col gap-4 rounded-2xl border border-line bg-card p-5">
-        <h2 className="font-display text-xl text-navy">The trip they took</h2>
+        <h2 className="font-display text-xl text-navy">The trip</h2>
         <Field label="Where they went">
           <input className="field" name="destinations" required minLength={2} maxLength={200} placeholder="Kerala and Goa" defaultValue={v("destinations")} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Left on">
+          <Field label="Leaves or left on">
             <input className="field" type="date" name="dateFrom" required max={today} defaultValue={v("dateFrom")} />
           </Field>
-          <Field label="Came back on">
+          <Field label="Back on">
             <input className="field" type="date" name="dateTo" required max={today} value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
           </Field>
         </div>
@@ -166,7 +166,7 @@ export function PastForm({ customer, suppliers, today }: { customer?: { id: stri
       {!state.dup && (
         <div>
           <button className="btn disabled:opacity-60" disabled={pending}>
-            {pending ? "Saving…" : "Add past trip"}
+            {pending ? "Saving…" : "Add trip"}
           </button>
         </div>
       )}

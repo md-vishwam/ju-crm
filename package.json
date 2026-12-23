@@ -15,6 +15,7 @@
     "db:backup": "tsx scripts/backup.ts",
     "db:restore": "tsx scripts/restore.ts",
     "db:split-names": "tsx scripts/split-names.ts",
+    "db:move-ended": "tsx scripts/move-ended-trips.ts",
     "db:setup": "tsx scripts/indexes.ts && tsx scripts/seed.ts"
   },
   "dependencies": {

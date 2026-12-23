@@ -9,6 +9,8 @@ import type { PaidTo, TripMoney } from "./types";
 export interface TripFigures {
   /** The day the trip ended, YYYY-MM-DD. */
   day: string;
+  /** Booked (Approved) and not ended yet: counted, and the page says how many. */
+  booked?: boolean;
   destinations: string;
   supplierName?: string;
   money: Pick<TripMoney, "revenue" | "cost" | "commission" | "paidTo">;
@@ -70,6 +72,8 @@ export interface Summary {
   totals: Sums;
   /** Trips whose revenue was entered as 0 (not known). They count, but revenue and profit are short by them. */
   unknownRevenue: number;
+  /** Booked trips counted that have not ended yet. */
+  booked: number;
   months: (Sums & { key: string; label: string })[];
   bySupplier: (Sums & { name: string })[];
   byDestination: (Sums & { name: string })[];
@@ -85,11 +89,13 @@ export function summarise(all: TripFigures[], fy: number | null): Summary {
   const suppliers = new Map<string, Sums>();
   const places = new Map<string, { name: string; sums: Sums }>();
   let unknownRevenue = 0;
+  let booked = 0;
   const paid: Record<PaidTo, Sums> = { ju: zero(), supplier: zero() };
   for (const t of trips) {
     add(totals, t);
     add(paid[t.money.paidTo ?? "ju"], t);
     if (t.money.revenue.amount === 0) unknownRevenue += 1;
+    if (t.booked) booked += 1;
     const m = months.get(t.day.slice(0, 7));
     if (m) add(m, t);
     const sup = t.supplierName ?? "No supplier recorded";
@@ -103,6 +109,7 @@ export function summarise(all: TripFigures[], fy: number | null): Summary {
   return {
     totals,
     unknownRevenue,
+    booked,
     months: [...months].map(([key, s]) => ({ key, label: monthLabel(key), ...s })),
     bySupplier: [...suppliers].map(([name, s]) => ({ name, ...s })).sort(byProfit),
     byDestination: [...places.values()].map(({ name, sums }) => ({ name, ...sums })).sort(byProfit),

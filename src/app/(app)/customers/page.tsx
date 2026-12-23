@@ -17,7 +17,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
         about="Everyone who has inquired or travelled with us. New customers come in with their first inquiry (Follow-ups or Inquiries › + Add an inquiry)."
         actions={
           <Link href="/customers/past" className="btn">
-            + Add a past customer
+            + Add a past or booked trip
           </Link>
         }
       />

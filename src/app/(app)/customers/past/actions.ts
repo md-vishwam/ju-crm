@@ -52,8 +52,8 @@ export async function savePastTripAction(prev: PastFormState, f: FormData): Prom
         customerId = await createCustomer(user, who.data);
       }
     }
-    await addPastTrip(user, customerId, trip.data, money, sydneyDay(new Date()));
-    goTo = `/customers/${customerId}?note=${encodeURIComponent("Past trip added.")}`;
+    const { booked } = await addPastTrip(user, customerId, trip.data, money, sydneyDay(new Date()));
+    goTo = `/customers/${customerId}?note=${encodeURIComponent(booked ? "Booked trip added. It moves to Travelled the day after it ends." : "Past trip added.")}`;
   } catch (e) {
     if (e instanceof CrmError) return back({ error: e.message });
     if (e instanceof z.ZodError) return back({ error: e.issues[0]?.message ?? "Check the form." });

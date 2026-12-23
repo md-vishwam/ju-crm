@@ -10,8 +10,9 @@ import type { TripMoney } from "./types";
 import type { Session } from "./session";
 
 /**
- * Trips customers took before JU Customers was in use. Each is kept as an inquiry at the
- * Travelled stage, so the customer's history is in one place and they can be contacted again.
+ * Trips customers took, or have already booked and paid, outside the inquiry route. A trip that
+ * has ended is kept as Travelled; one that ends after today is kept as Approved (booked) and moves
+ * to Travelled by itself the day after it ends (see ended-trips.ts). Neither is on Follow-ups.
  */
 
 const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
@@ -35,9 +36,9 @@ export const PastTripInput = z
   .refine((v) => v.adults + v.children > 0, { message: "Say how many travelled.", path: ["adults"] });
 export type PastTripInput = z.infer<typeof PastTripInput>;
 
-/** Keeps a trip that has already happened, for this customer, with its money. Returns the inquiry's id. */
-export async function addPastTrip(user: Session, customerId: string, input: PastTripInput, money: Omit<TripMoney, "updatedAt" | "updatedBy">, today: string): Promise<string> {
-  if (daysBetween(today, input.dateTo) > 0) throw new CrmError("This trip has not finished yet. Add it as an inquiry instead.");
+/** Keeps a past or booked trip for this customer, with its money. Returns the inquiry's id and whether it is still to come. */
+export async function addPastTrip(user: Session, customerId: string, input: PastTripInput, money: Omit<TripMoney, "updatedAt" | "updatedBy">, today: string): Promise<{ id: string; booked: boolean }> {
+  const booked = daysBetween(today, input.dateTo) > 0;
   if (input.contactOn && daysBetween(today, input.contactOn) < 0) throw new CrmError("The day to contact them again is in the past.");
   const { suppliers, inquiries, activity } = await collections();
   const supplier = input.supplierId ? await suppliers.findOne({ _id: input.supplierId }, { projection: { name: 1 } }) : null;
@@ -62,17 +63,9 @@ export async function addPastTrip(user: Session, customerId: string, input: Past
   const id = await createInquiry(actor, customerId, details, {}, today);
   const now = new Date();
   // It starts as a closed trip: no follow-up, not on anyone's Follow-ups.
-  await inquiries.updateOne(
-    { _id: id },
-    {
-      $set: {
-        stage: "travelled",
-        stageSince: now,
-      },
-    },
-  );
+  await inquiries.updateOne({ _id: id }, { $set: { stage: booked ? "approved" : "travelled", stageSince: now } });
   const facts = [
-    `Past trip: travelled ${formatDay(input.dateFrom)} to ${formatDay(input.dateTo)}.`,
+    booked ? `Booked trip: travelling ${formatDay(input.dateFrom)} to ${formatDay(input.dateTo)}. It moves to Travelled the day after it ends.` : `Past trip: travelled ${formatDay(input.dateFrom)} to ${formatDay(input.dateTo)}.`,
     supplier ? `Supplier: ${supplier.name}.` : "",
   ].filter(Boolean);
   const i = (await inquiries.findOne({ _id: id }, { projection: { customerId: 1 } }))!;
@@ -81,5 +74,5 @@ export async function addPastTrip(user: Session, customerId: string, input: Past
   if (input.contactOn) {
     await addTask(user, { text: `Get in touch about a new trip (they went to ${input.destinations}).`.slice(0, 500), forId: user.uid, dueOn: input.contactOn, customerId }, today);
   }
-  return id;
+  return { id, booked };
 }

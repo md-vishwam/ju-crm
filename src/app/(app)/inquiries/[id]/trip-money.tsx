@@ -43,7 +43,7 @@ export function TripMoneyBox({ i, suppliers, today }: { i: InquiryDoc; suppliers
       ) : (
         <p className="mt-1 text-sm text-muted">Not recorded yet. Add what the customer paid, what the supplier was paid and the commission (0 is fine), so the trip counts in Analytics.</p>
       )}
-      <details className="mt-3" open={!m}>
+      <details className="mt-3" open={!m && i.stage === "travelled"}>
         <summary className="cursor-pointer text-sm text-navy underline">{m ? "Change the trip money" : "Add the trip money"}</summary>
         <form action={saveTripMoneyAction} className="mt-3 flex flex-col gap-4">
           <input type="hidden" name="id" value={i._id} />

@@ -287,7 +287,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
         </div>
 
         <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-none">
-          {i.stage === "travelled" && <TripMoneyBox i={i} suppliers={suppliers} today={today} />}
+          {(i.stage === "travelled" || i.stage === "approved") && <TripMoneyBox i={i} suppliers={suppliers} today={today} />}
           <TeamBox i={i} team={team} me={user.uid} open={open} today={today} tasks={tasks} done={done} />
           <section className="rounded-2xl border border-line bg-card p-5">
             <h2 className="font-display text-xl text-navy">Next follow-up</h2>
