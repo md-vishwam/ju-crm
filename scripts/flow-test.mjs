@@ -1277,8 +1277,8 @@ const PHASES = {
     const dlText = dl ? Buffer.from(await dl.arrayBuffer()).toString("latin1") : "";
     check(
       "an invoice can be added to a past trip, is listed, opens for a signed-in person, and is in the history",
-      docAdded.text.includes("Balance invoice.pdf added.") && withDoc.documents.length === 1 && doc.kind === "invoice" && doc.note === "Balance invoice (test)" && docAdded.text.includes("Balance invoice (test)") && dl?.status === 200 && dlText.startsWith("%PDF") &&
-        (await col("activity").find({ inquiryId: i._id }).sort({ at: -1 }).limit(1).next()).text === "Document added: Invoice, Balance invoice.pdf (Balance invoice (test)).",
+      docAdded.text.includes("Balance-invoice.pdf added.") && withDoc.documents.length === 1 && doc.kind === "invoice" && doc.note === "Balance invoice (test)" && docAdded.text.includes("Balance invoice (test)") && dl?.status === 200 && dlText.startsWith("%PDF") &&
+        (await col("activity").find({ inquiryId: i._id }).sort({ at: -1 }).limit(1).next()).text === "Document added: Invoice, Balance-invoice.pdf (Balance invoice (test)).",
       `${docAdded.text.slice(0, 200)} ${dl?.status}`,
     );
     const anon = doc ? await fetch(`${BASE}/inquiries/${i._id}/documents/${doc.id}/file`, { redirect: "manual" }) : null;
@@ -1349,7 +1349,7 @@ const PHASES = {
       const blocked = await staff.get("/analytics");
       check("staff see no Analytics link and are turned away from it", blocked.path === "/" && !blocked.html.includes('href="/analytics"') && an.html.includes('href="/analytics"'), blocked.path);
       const staffTrip = await staff.get(`/inquiries/${i._id}`);
-      check("staff see the trip's documents and can add one, but can't delete", staffTrip.text.includes("Balance invoice.pdf") && staffTrip.text.includes("Add document") && !staffTrip.text.includes("Delete for good"), staffTrip.text.slice(0, 200));
+      check("staff see the trip's documents and can add one, but can't delete", staffTrip.text.includes("Balance-invoice.pdf") && staffTrip.text.includes("Add document") && !staffTrip.text.includes("Delete for good"), staffTrip.text.slice(0, 200));
     } finally {
       await col("users").updateOne({ email: STAFF }, { $set: { role: was } });
     }
@@ -1456,7 +1456,7 @@ const PHASES = {
     removed.packages = (await col("packages").deleteMany({ _id: { $in: testPackages } })).deletedCount;
     removed.suppliers = (await col("suppliers").deleteMany({ $or: [{ name: /\(test\)$/ }, { email: TEST_EMAIL }] })).deletedCount;
     // With no inquiries left, numbering starts again from the beginning.
-    if ((await col("inquiries").countDocuments()) === 0) await col("counters").deleteOne({ _id: "inquiry" });
+    if ((await col("inquiries").countDocuments()) === 0) await col("counters").deleteMany({ _id: { $in: ["inquiry", /^trip-\d{4}$/] } });
     await client.db(RESTORE_DB).dropDatabase();
     if (existsSync(BACKUP_FILE)) rmSync(BACKUP_FILE);
     // Settings go back to how the seed leaves them.
