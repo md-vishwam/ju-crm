@@ -3,35 +3,42 @@
  */
 import type { InquiryDoc, InquiryKind, InquirySource, InquiryStage, LostReason, Traveller, TripType } from "./types";
 
-export const STAGES: InquiryStage[] = ["new", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "approved", "travelled", "lost"];
+export const STAGES: InquiryStage[] = ["new", "in_discussion", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "quote_accepted", "won", "lost"];
 
 export const STAGE: Record<InquiryStage, { label: string; className: string; hint: string }> = {
-  new: { label: "New", className: "bg-sky-100 text-sky-900", hint: "Just in. Nothing sent yet." },
+  new: { label: "New", className: "bg-sky-100 text-sky-900", hint: "Just in. Nothing done yet." },
+  in_discussion: { label: "In discussion", className: "bg-cyan-100 text-cyan-900", hint: "Someone has started on it. Nothing sent yet." },
   packages_sent: { label: "Packages sent", className: "bg-indigo-100 text-indigo-900", hint: "The customer is looking at packages." },
   with_supplier: { label: "With supplier", className: "bg-amber-100 text-amber-900", hint: "A supplier is working on the itinerary." },
   with_customer: { label: "With customer", className: "bg-violet-100 text-violet-900", hint: "The customer is looking at an itinerary." },
   itinerary_agreed: { label: "Itinerary agreed", className: "bg-teal-100 text-teal-900", hint: "The customer is happy with the itinerary. Ask the supplier for a price." },
   quote_requested: { label: "Quote requested", className: "bg-amber-100 text-amber-900", hint: "A supplier is pricing the itinerary." },
   quote_sent: { label: "Quote sent", className: "bg-violet-100 text-violet-900", hint: "The customer has the price." },
-  approved: { label: "Approved", className: "bg-emerald-100 text-emerald-900", hint: "The customer said yes." },
-  travelled: { label: "Travelled", className: "bg-lime-100 text-lime-900", hint: "The trip has happened." },
+  quote_accepted: { label: "Quote accepted", className: "bg-emerald-100 text-emerald-900", hint: "The customer said yes to the quote. Start the trip when the invoice is raised." },
+  won: { label: "Won", className: "bg-lime-100 text-lime-900", hint: "It became a trip." },
   lost: { label: "Lost", className: "bg-slate-200 text-slate-700", hint: "Not going ahead." },
 };
 
-export const isOpen = (stage: InquiryStage) => stage !== "approved" && stage !== "travelled" && stage !== "lost";
+/** Not closed yet: new, or being worked on. */
+export const isOpen = (stage: InquiryStage) => stage !== "won" && stage !== "lost";
 export const OPEN_STAGES = STAGES.filter(isOpen);
+/** Being worked on: every open stage after New. These are the statuses under the Open tab. */
+export const WORKING_STAGES = OPEN_STAGES.filter((s) => s !== "new");
+/** A New inquiry turns Open at the first thing done on it. This is where it goes when nothing has been sent yet. */
+export const FIRST_OPEN: InquiryStage = "in_discussion";
 
 /** Whose move it is at each open stage. */
 export const WAITING_ON: Record<InquiryStage, "us" | "supplier" | "customer" | null> = {
   new: "us",
+  in_discussion: "us",
   packages_sent: "customer",
   with_supplier: "supplier",
   with_customer: "customer",
   itinerary_agreed: "us",
   quote_requested: "supplier",
   quote_sent: "customer",
-  approved: null,
-  travelled: null,
+  quote_accepted: "us",
+  won: null,
   lost: null,
 };
 

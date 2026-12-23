@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { collections } from "@/lib/db";
 import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } from "@/lib/customers";
 import { createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
@@ -12,9 +11,7 @@ import { readPrices, type RawOption } from "@/lib/quote-rules";
 import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, emailVersion, EmailVersionInput, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
 import { versionName } from "@/lib/round-rules";
 import { addNote, addTask, completeTask, handOver, HandoverInput, markNoteSeen, TaskInput } from "@/lib/team";
-import { addTripDocument, removeTripDocument, setSupplierRef } from "@/lib/trip-docs";
-import { readTripMoney, saveTripMoney } from "@/lib/trip-money";
-import { DOC_KINDS } from "@/lib/trip-ref-rules";
+import { startTrip, StartTripInput } from "@/lib/trips";
 import { uploaded } from "@/lib/uploads";
 
 export interface InquiryFormState {
@@ -133,7 +130,7 @@ async function run(f: FormData, fn: (inquiryId: string) => Promise<string>, at =
 export async function setStageAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (inquiryId) => {
-    const stage = z.enum(["new", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "approved", "travelled"]).parse(str(f, "stage"));
+    const stage = z.enum(["new", "in_discussion", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "quote_accepted"]).parse(str(f, "stage"));
     await setStage(user, inquiryId, stage);
     return "Stage changed.";
   });
@@ -342,41 +339,23 @@ export async function savePricesAction(prev: PricesFormState, f: FormData): Prom
   redirect(`/inquiries/${ids.data.id}?note=${encodeURIComponent(note)}#versions`);
 }
 
-/** A travelled trip's revenue, supplier cost and commission, and the supplier used. */
-export async function saveTripMoneyAction(f: FormData) {
+/**
+ * Won: the inquiry closes and becomes a trip, and the page that opens is the trip's. Until invoices
+ * are built this button is how a trip starts; raising the invoice will do it then.
+ */
+export async function startTripAction(f: FormData) {
   const user = await requireUser();
-  return run(f, async (inquiryId) => {
-    const { inquiries } = await collections();
-    const i = await inquiries.findOne({ _id: inquiryId }, { projection: { dateTo: 1 } });
-    const today = sydneyDay(new Date());
-    const m = await readTripMoney((k) => str(f, k), i?.dateTo ?? today, today);
-    const supplierId = str(f, "supplierId");
-    await saveTripMoney(user, inquiryId, m, /^[0-9a-f]{24}$/.test(supplierId) ? supplierId : null);
-    return "Trip money saved.";
-  }, "money");
-}
-
-export async function addTripDocumentAction(f: FormData) {
-  const user = await requireUser();
-  return run(f, async (inquiryId) => {
-    const kind = z.enum(DOC_KINDS as [string, ...string[]], "Choose what kind of document it is.").parse(str(f, "kind"));
-    const doc = await addTripDocument(user, inquiryId, kind as (typeof DOC_KINDS)[number], str(f, "note").trim() || undefined, uploaded(f.get("file")));
-    return `${doc.file.name} added.`;
-  }, "documents");
-}
-
-export async function removeTripDocumentAction(f: FormData) {
-  const user = await requireUser("admin");
-  return run(f, async (inquiryId) => {
-    await removeTripDocument(user, inquiryId, str(f, "docId"));
-    return "Document deleted.";
-  }, "documents");
-}
-
-export async function supplierRefAction(f: FormData) {
-  const user = await requireUser();
-  return run(f, async (inquiryId) => {
-    await setSupplierRef(user, inquiryId, str(f, "supplierRef"));
-    return "Supplier's reference saved.";
-  }, "documents");
+  let tripPage = "";
+  return run(
+    f,
+    async (inquiryId) => {
+      const input = StartTripInput.parse({ dateFrom: str(f, "dateFrom"), dateTo: str(f, "dateTo"), supplierId: str(f, "supplierId"), supplierRef: str(f, "supplierRef") });
+      const trip = await startTrip(user, inquiryId, input);
+      revalidatePath("/trips");
+      tripPage = `/trips/${trip._id}`;
+      return `Won. Trip ${trip.tripNo} has started: its money, documents and bookings are kept here from now on.`;
+    },
+    "won",
+    () => tripPage,
+  );
 }

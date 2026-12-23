@@ -4,6 +4,7 @@ import { addCustomerTaskAction, addTravellerAction, customerTaskDoneAction, hand
 import { PersonOptions, TaskLine } from "@/components/team";
 import { InquiryLine } from "@/components/inquiry-row";
 import { PendingButton } from "@/components/pending-button";
+import { TripLine } from "@/components/trip-row";
 import { Notes, one, sydney } from "@/components/ui";
 import { PageHeader } from "@/components/page-header";
 import { requireUser } from "@/lib/auth";
@@ -14,6 +15,8 @@ import { ageNow, formatDay, isOpen, sydneyDay } from "@/lib/inquiry-rules";
 import { nameParts } from "@/lib/names";
 import { listTeam, openTasks } from "@/lib/team";
 import { ownerLabel } from "@/lib/team-rules";
+import { isLive } from "@/lib/trip-rules";
+import { customerTrips } from "@/lib/trips";
 
 export default async function CustomerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
@@ -23,10 +26,13 @@ export default async function CustomerPage({ params, searchParams }: { params: P
   if (!c) notFound();
   const now = new Date();
   const today = sydneyDay(now);
-  const [inquiries, team] = await Promise.all([customerInquiries(c._id), listTeam()]);
+  const [inquiries, trips, team] = await Promise.all([customerInquiries(c._id), customerTrips(c._id), listTeam()]);
   const tasks = await openTasks({ customerId: c._id }, today, team);
   const openOnes = inquiries.filter((i) => isOpen(i.stage));
-  const owners = [...new Set(openOnes.map((i) => ownerLabel(i, team)))];
+  // Trips that have not finished still have someone looking after them.
+  const liveTrips = trips.filter((t) => isLive(t, today));
+  const inHand = openOnes.length + liveTrips.length;
+  const owners = [...new Set([...openOnes, ...liveTrips].map((x) => ownerLabel(x, team)))];
   const phone = c.phoneKey && c.phone ? { key: c.phoneKey, display: c.phone } : c.phone ? normalisePhone(c.phone) : null;
   const wa = phone ? whatsappLink(phone) : null;
   const [first, last] = nameParts(c);
@@ -59,7 +65,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         }
         actions={
           <>
-            <Link href={`/customers/past?customer=${c._id}`} className="btn-line">
+            <Link href={`/trips/new?customer=${c._id}`} className="btn-line">
               + Add a past or booked trip
             </Link>
             <Link href={`/inquiries/new?customer=${c._id}`} className="btn">
@@ -81,18 +87,28 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         {inquiries.length === 0 && <p className="rounded-2xl border border-line bg-card px-4 py-3 text-sm text-muted">No inquiries.</p>}
       </section>
 
+      <section id="trips" className="flex scroll-mt-4 flex-col gap-2">
+        <h2 className="font-display text-xl text-navy">
+          Trips <span className="font-sans text-sm text-muted">({trips.length})</span>
+        </h2>
+        {trips.map((t) => (
+          <TripLine key={t._id} row={{ doc: t, customer: c }} today={today} showCustomer={false} />
+        ))}
+        {trips.length === 0 && <p className="rounded-2xl border border-line bg-card px-4 py-3 text-sm text-muted">No trips. A trip starts when an inquiry is won, or add one that is already booked with + Add a past or booked trip.</p>}
+      </section>
+
       <section id="team" className="scroll-mt-4 rounded-2xl border border-line bg-card p-5">
         <h2 className="font-display text-xl text-navy">Team</h2>
         <p className="mt-1 text-sm">
-          {openOnes.length === 0 ? "No open inquiries, so nobody is looking after this customer right now." : `Looked after by ${owners.join(" and ")}.`}
+          {inHand === 0 ? "No open inquiries or unfinished trips, so nobody is looking after this customer right now." : `Looked after by ${owners.join(" and ")}.`}
         </p>
-        {openOnes.length > 0 && team.length > 1 && (
+        {inHand > 0 && team.length > 1 && (
           <details className="mt-2">
             <summary className="cursor-pointer text-sm text-navy underline">Hand over this customer</summary>
             <form action={handOverCustomerAction} className="mt-3 flex max-w-md flex-col gap-3">
               <input type="hidden" name="id" value={c._id} />
               <p className="text-xs text-muted">
-                {openOnes.length === 1 ? "Their open inquiry goes" : `All ${openOnes.length} of their open inquiries go`} to the person you choose, with your note in each history.
+                {inHand === 1 ? "Their open inquiry or unfinished trip goes" : `All ${inHand} of their open inquiries and unfinished trips go`} to the person you choose, with your note in each history.
               </p>
               <label className="flex flex-col gap-1 text-xs text-muted">
                 To
@@ -120,7 +136,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         {tasks.length > 0 ? (
           <ul className="mt-2 flex flex-col gap-2">
             {tasks.map((r) => (
-              <TaskLine key={r.task._id} row={r} today={today} me={user.uid} action={customerTaskDoneAction} hidden={{ id: c._id }} showWhat={!!r.inquiry} />
+              <TaskLine key={r.task._id} row={r} today={today} me={user.uid} action={customerTaskDoneAction} hidden={{ id: c._id }} showWhat={!!r.inquiry || !!r.trip} />
             ))}
           </ul>
         ) : (

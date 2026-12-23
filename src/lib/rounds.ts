@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { CrmError, newId } from "./customers";
 import { collections } from "./db";
-import { giveTripNo } from "./trip-no";
 import { appUrl, emailEnabled, sendEmail } from "./email";
 import { versionEmail } from "./email-templates";
 import { deleteFile, readFile } from "./files";
@@ -99,7 +98,6 @@ async function settle(user: Actor, before: InquiryLite, now: Date, to?: InquiryS
   await inquiries.updateOne({ _id: before._id }, { $set: { ...counts, updatedAt: now, updatedBy: user.uid, ...(moved ? { stage, stageSince: now } : handsChanged ? { stageSince: now } : {}) } });
   // A millisecond later, so the history reads in order: what happened, then the stage it caused.
   if (moved) await log(user, before, "stage", `Stage: ${STAGE[before.stage].label} → ${STAGE[stage].label}.`, new Date(now.getTime() + 1));
-  if (moved) await giveTripNo(before._id, now);
 }
 
 // ---------------------------------------------------------------- suppliers

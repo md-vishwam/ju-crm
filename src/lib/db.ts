@@ -1,6 +1,6 @@
 import { attachDatabasePool } from "@vercel/functions";
 import { MongoClient, type Collection, type Db } from "mongodb";
-import type { ActivityDoc, CustomerDoc, InquiryDoc, OutboxDoc, PackageDoc, RateLimitDoc, SettingsDoc, SupplierDoc, SupplierRequestDoc, TaskDoc, TokenDoc, UserDoc, VersionDoc } from "./types";
+import type { ActivityDoc, CustomerDoc, InquiryDoc, OutboxDoc, PackageDoc, RateLimitDoc, SettingsDoc, SupplierDoc, SupplierRequestDoc, TaskDoc, TokenDoc, TripDoc, UserDoc, VersionDoc } from "./types";
 
 /**
  * One MongoDB client per process. The connection string comes from MONGODB_URI
@@ -42,6 +42,7 @@ export async function collections() {
     outbox: c<OutboxDoc>("outbox"),
     customers: c<CustomerDoc>("customers"),
     inquiries: c<InquiryDoc>("inquiries"),
+    trips: c<TripDoc>("trips"),
     activity: c<ActivityDoc>("activity"),
     packages: c<PackageDoc>("packages"),
     suppliers: c<SupplierDoc>("suppliers"),

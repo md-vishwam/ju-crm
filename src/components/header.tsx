@@ -2,10 +2,11 @@ import Link from "next/link";
 import { logout } from "@/app/(app)/actions";
 import { currentUser } from "@/lib/auth";
 
-// Quotes are added here once they are built.
+// An inquiry is the talking and quoting; a trip is what it becomes once it is won.
 const WORK = [
   { href: "/", label: "Follow-ups" },
   { href: "/inquiries", label: "Inquiries" },
+  { href: "/trips", label: "Trips" },
   { href: "/customers", label: "Customers" },
   { href: "/packages", label: "Packages" },
   { href: "/suppliers", label: "Suppliers" },

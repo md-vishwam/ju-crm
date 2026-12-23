@@ -103,7 +103,7 @@ export interface CustomerDoc {
   updatedBy?: string;
 }
 
-// ---------------------------------------------------------------- inquiries
+// ---------------------------------------------------------------- inquiries and trips
 
 /** An amount in its own currency, with the rate used and what it came to in AUD, fixed when saved. */
 export interface TripAmount {
@@ -134,7 +134,12 @@ export interface TripMoney {
   updatedBy: string;
 }
 
-export type InquiryStage = "new" | "packages_sent" | "with_supplier" | "with_customer" | "itinerary_agreed" | "quote_requested" | "quote_sent" | "approved" | "travelled" | "lost";
+/**
+ * Where an inquiry is up to. "new": nothing done yet. The ones in between are open: someone is
+ * working on it. "won": it became a trip. "lost": not going ahead. No money changes hands and
+ * nothing is booked on an inquiry; that is a trip.
+ */
+export type InquiryStage = "new" | "in_discussion" | "packages_sent" | "with_supplier" | "with_customer" | "itinerary_agreed" | "quote_requested" | "quote_sent" | "quote_accepted" | "won" | "lost";
 export type InquirySource = "whatsapp" | "website" | "phone" | "referral" | "other";
 /** What the customer is after, which decides how much of the flow is needed. */
 export type InquiryKind = "ideas" | "custom" | "group" | "single";
@@ -144,12 +149,9 @@ export type LostReason = "price" | "booked_elsewhere" | "no_reply" | "changed_pl
 export interface InquiryDoc {
   _id: string;
   inquiryNo: string; // INQ-1001
-  /** Given once it is booked or has happened (Approved or Travelled): JU-2026-001, by the year it was booked. */
+  /** Set when it is won: the trip it became, and that trip's number. */
+  tripId?: string;
   tripNo?: string;
-  /** The supplier's own booking reference, typed in. */
-  supplierRef?: string;
-  /** Quotes, invoices, tickets and the like for this trip. Never passports. */
-  documents?: TripDocument[];
   customerId: string;
   source: InquirySource;
   /** Who sent them, for a referral. */
@@ -177,12 +179,6 @@ export interface InquiryDoc {
   /** When it entered this stage: "days waiting" counts from here. */
   stageSince: Date;
   lost?: { reason: LostReason; note?: string };
-  /** A trip that has happened: its revenue, supplier cost and commission, each with its AUD value. */
-  money?: TripMoney;
-  /** The supplier used for the trip. */
-  supplierId?: string;
-  /** The supplier's name when it was recorded, so it still reads right if the supplier is renamed. */
-  supplierName?: string;
   /** The day to follow up, YYYY-MM-DD in Sydney. */
   followUpOn?: string;
   followUpNote?: string;
@@ -206,10 +202,59 @@ export interface InquiryDoc {
   updatedBy?: string;
 }
 
-/** One line in an inquiry's history. Never edited or removed. */
+/**
+ * A trip: it starts when an inquiry is won (the invoice is raised), or is added directly when it
+ * was booked or taken outside JU Customers. Money changes hands and bookings are made on a trip.
+ * Its status follows its dates (see trip-rules.ts); only a cancellation is stored.
+ */
+export interface TripDoc {
+  _id: string;
+  tripNo: string; // JU-2026-001, by the year it was started
+  customerId: string;
+  /** The inquiry it was won from. Absent when the trip was added directly. */
+  inquiryId?: string;
+  inquiryNo?: string;
+  /** The quote the customer accepted, when there was one. */
+  versionId?: string;
+  destinations: string;
+  dateFrom: string; // YYYY-MM-DD
+  dateTo: string;
+  tripType: TripType;
+  adults?: number;
+  children?: number;
+  /** Which of the customer's travellers are going. */
+  travellerIds: string[];
+  /** How the customer found Journeys Unlimited. */
+  source: InquirySource;
+  referredBy?: string;
+  notes?: string;
+  /** Present when the trip was called off. */
+  cancelled?: { reason: string; at: Date; by: string; byName: string };
+  supplierId?: string;
+  /** The supplier's name when it was recorded, so it still reads right if the supplier is renamed. */
+  supplierName?: string;
+  /** The supplier's own booking reference, typed in. */
+  supplierRef?: string;
+  /** Revenue, supplier cost and commission, each with its AUD value. */
+  money?: TripMoney;
+  /** Quotes, invoices, tickets and the like. Never passports. */
+  documents?: TripDocument[];
+  /** The person looking after it. Absent means nobody. */
+  ownerId?: string;
+  createdAt: Date;
+  createdBy: string;
+  updatedAt: Date;
+  updatedBy?: string;
+}
+
+/** In progress: started, not left yet. In transit: travelling. Travelled: back. */
+export type TripStatus = "in_progress" | "in_transit" | "travelled" | "cancelled";
+
+/** One line in the history of an inquiry or a trip (one of the two ids is set). Never edited or removed. */
 export interface ActivityDoc {
   _id: string;
-  inquiryId: string;
+  inquiryId?: string;
+  tripId?: string;
   customerId: string;
   at: Date;
   by: string;
@@ -223,7 +268,7 @@ export interface ActivityDoc {
 }
 
 /**
- * Something for one person to do. It can belong to an inquiry, to a customer, or to neither
+ * Something for one person to do. It can belong to an inquiry, to a trip, to a customer, or to none
  * ("Call Travel Dilse about rates"). It is never deleted: it is open until ticked done.
  */
 export interface TaskDoc {
@@ -234,6 +279,7 @@ export interface TaskDoc {
   /** By when, YYYY-MM-DD in Sydney. */
   dueOn?: string;
   inquiryId?: string;
+  tripId?: string;
   customerId?: string;
   status: "open" | "done";
   createdAt: Date;
@@ -246,7 +292,6 @@ export interface TaskDoc {
 
 // ---------------------------------------------------------------- packages and suppliers
 
-/** A file kept in private storage. */
 export type TripDocumentKind = "quote" | "invoice" | "receipt" | "ticket" | "itinerary" | "other";
 
 export interface TripDocument {
@@ -257,6 +302,7 @@ export interface TripDocument {
   byName: string;
 }
 
+/** A file kept in private storage. */
 export interface StoredFile {
   /** Where it is in storage. Never shown; downloads go through a signed-in page. */
   key: string;

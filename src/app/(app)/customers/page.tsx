@@ -14,9 +14,9 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Customers"
-        about="Everyone who has inquired or travelled with us. New customers come in with their first inquiry (Follow-ups or Inquiries › + Add an inquiry)."
+        about="Everyone who has inquired or travelled with us. A customer comes in with their first inquiry (Inquiries › + Add an inquiry), or with a trip that is already booked or taken."
         actions={
-          <Link href="/customers/past" className="btn">
+          <Link href="/trips/new" className="btn">
             + Add a past or booked trip
           </Link>
         }
@@ -33,7 +33,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       </form>
 
       {rows.length === 0 ? (
-        <p className="rounded-2xl border border-line bg-card p-6 text-sm text-muted">{q ? `Nobody matches "${q}".` : "No customers yet. They appear here when you add an inquiry or a past customer."}</p>
+        <p className="rounded-2xl border border-line bg-card p-6 text-sm text-muted">{q ? `Nobody matches "${q}".` : "No customers yet. They appear here when you add an inquiry, or a past or booked trip."}</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-card">
           <table className="w-full text-left text-sm">
@@ -44,11 +44,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                 <th className="px-4 py-2.5 font-semibold">Email</th>
                 <th className="px-4 py-2.5 font-semibold">Travellers</th>
                 <th className="px-4 py-2.5 font-semibold">Inquiries</th>
-                <th className="px-4 py-2.5 font-semibold">Last inquiry</th>
+                <th className="px-4 py-2.5 font-semibold">Trips</th>
+                <th className="px-4 py-2.5 font-semibold">Latest</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ doc: c, inquiries, open, lastInquiryAt }) => (
+              {rows.map(({ doc: c, inquiries, open, trips, lastAt }) => (
                 <tr key={c._id} className="border-t border-line">
                   <td className="px-4 py-2.5">
                     <Link href={`/customers/${c._id}`} className="font-medium text-navy underline">
@@ -60,10 +61,11 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                   <td className="px-4 py-2.5">{c.email ?? "–"}</td>
                   <td className="px-4 py-2.5">{c.travellers.length || "–"}</td>
                   <td className="px-4 py-2.5 whitespace-nowrap">
-                    {inquiries}
+                    {inquiries || "–"}
                     {open > 0 && <span className="pill ml-2 bg-sky-100 text-sky-900">{open} open</span>}
                   </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap text-muted">{lastInquiryAt ? sydney(lastInquiryAt, false) : "–"}</td>
+                  <td className="px-4 py-2.5">{trips || "–"}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap text-muted">{lastAt ? sydney(lastAt, false) : "–"}</td>
                 </tr>
               ))}
             </tbody>

@@ -80,7 +80,7 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
             <p className="text-xs text-muted">Press Seen once you have read one, and it leaves this list.</p>
           </div>
           <ul className="flex flex-col gap-2">
-            {notes.map(({ note, inquiry, customer }) => (
+            {notes.map(({ note, inquiry, trip, customer }) => (
               <li key={note._id} className="flex items-start gap-3 rounded-2xl border border-line bg-card px-4 py-3 text-sm">
                 <form action={homeNoteSeenAction} className="pt-0.5">
                   {all && <input type="hidden" name="who" value="all" />}
@@ -91,8 +91,8 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
                 </form>
                 <span className="min-w-0 flex-1">
                   <span className="whitespace-pre-wrap">{note.text}</span>
-                  <Link href={`/inquiries/${note.inquiryId}#history`} className="block text-xs text-navy underline">
-                    {inquiry ? `${inquiry.destinations} · ${inquiry.inquiryNo}` : "The inquiry"}
+                  <Link href={note.tripId ? `/trips/${note.tripId}#history` : `/inquiries/${note.inquiryId}#history`} className="block text-xs text-navy underline">
+                    {trip ? `${trip.destinations} · ${trip.tripNo}` : inquiry ? `${inquiry.destinations} · ${inquiry.inquiryNo}` : note.tripId ? "The trip" : "The inquiry"}
                     {customer ? ` · ${customer.name}` : ""}
                   </Link>
                   <span className="block text-xs text-muted">
@@ -123,7 +123,7 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
         )}
         <details className="rounded-2xl border border-line bg-card px-4 py-3">
           <summary className="cursor-pointer text-sm text-navy underline">Add a task</summary>
-          <p className="mt-2 text-xs text-muted">For a task about one customer or inquiry, add it on their page instead, so it is linked to them.</p>
+          <p className="mt-2 text-xs text-muted">For a task about one customer, inquiry or trip, add it on their page instead, so it is linked to them.</p>
           <form action={homeAddTaskAction} className="mt-3 flex max-w-md flex-col gap-3">
             {all && <input type="hidden" name="who" value="all" />}
             <label className="flex flex-col gap-1 text-xs text-muted">

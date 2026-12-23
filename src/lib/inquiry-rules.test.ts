@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addDays, ageNow, budgetText, changedFields, datesText, daysBetween, daysInStage, followUpBucket, followUpText, formatDay, isDay, isOpen, nights, OPEN_STAGES, partyText, STAGE, STAGES, sydneyDay, WAITING_ON,
+  addDays, ageNow, budgetText, changedFields, datesText, daysBetween, daysInStage, FIRST_OPEN, followUpBucket, followUpText, formatDay, isDay, isOpen, nights, OPEN_STAGES, partyText, STAGE, STAGES, sydneyDay, WAITING_ON, WORKING_STAGES,
 } from "./inquiry-rules";
 
 describe("stages", () => {
@@ -10,13 +10,19 @@ describe("stages", () => {
       expect(s in WAITING_ON).toBe(true);
     }
   });
-  it("approved and lost are closed; everything else is open", () => {
-    expect(isOpen("approved")).toBe(false);
+  it("won and lost are closed; everything else is open", () => {
+    expect(isOpen("won")).toBe(false);
     expect(isOpen("lost")).toBe(false);
-    expect(OPEN_STAGES).toEqual(["new", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent"]);
+    expect(OPEN_STAGES).toEqual(["new", "in_discussion", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "quote_accepted"]);
+  });
+  it("New is its own tab; the Open tab holds every working status, each kept as it is", () => {
+    expect(WORKING_STAGES).toEqual(["in_discussion", "packages_sent", "with_supplier", "with_customer", "itinerary_agreed", "quote_requested", "quote_sent", "quote_accepted"]);
+    expect(WORKING_STAGES).not.toContain("new");
+    expect(FIRST_OPEN).toBe("in_discussion");
+    expect(WAITING_ON.quote_accepted).toBe("us");
   });
   it("closed stages wait on nobody", () => {
-    expect(WAITING_ON.approved).toBeNull();
+    expect(WAITING_ON.won).toBeNull();
     expect(WAITING_ON.lost).toBeNull();
   });
 });

@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x team1 team2 team3 web past e f g, then z (y by itself, see its note)
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x team1 team2 team3 web trips e f g, then z (y by itself, see its note)
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -552,8 +552,11 @@ const PHASES = {
   // ------------------------------------------------------------ inquiry lists, search and stages
   async j() {
     const { admin, section, inq1, inquiry, page1 } = await crm();
-    const list = await admin.get("/inquiries");
-    check("Inquiries lists them, newest change first", list.text.includes("Kerala and Goa (test)") && list.text.indexOf("Singapore (test)") < list.text.indexOf("Kerala and Goa (test)"), list.text.slice(0, 300));
+    const list = await admin.get("/inquiries?tab=new");
+    check("Inquiries lists the new ones under New, newest change first", list.text.includes("Kerala and Goa (test)") && list.text.indexOf("Singapore (test)") < list.text.indexOf("Kerala and Goa (test)"), list.text.slice(0, 300));
+    const tabs = await admin.get("/inquiries");
+    const tabNames = [...tabs.html.matchAll(/<a[^>]*href="\/inquiries\?tab=([a-z_]+)"[^>]*>([^<(]+)\(/g)].map((m) => `${m[1]}:${m[2].trim()}`);
+    check("Inquiries has the tabs New, Open, Won, Lost and All, opens on Open, and has no Approved or Travelled", tabNames.join() === "new:New,open:Open,won:Won,lost:Lost,all:All" && /aria-label="Which inquiries"/.test(tabs.html) && !tabs.text.includes("Kerala and Goa (test)") && !tabs.text.includes("Approved") && !tabs.text.includes("Travelled"), `${tabNames.join()} | ${tabs.text.slice(0, 200)}`);
     const byPhone = await admin.get("/inquiries?q=0491+570+006");
     const byPlace = await admin.get("/inquiries?q=kerala");
     const byNo = await admin.get(`/inquiries?q=${inq1.inquiryNo}`);
@@ -587,6 +590,13 @@ const PHASES = {
     check("a follow-up day in the past is refused", past.text.includes("The follow-up date is in the past.") && !(await inquiry()).followUpOn, past.text.slice(0, 200));
     const due = await admin.submit(page1, 'name="on"', { on: today, note: "Call Asha" });
     check("a follow-up for today is saved and written in the history", due.text.includes("Follow-up saved.") && due.text.includes("Call Asha") && (await inquiry()).followUpOn === today, due.text.slice(0, 200));
+    const newTab = await admin.get("/inquiries?tab=new");
+    const openTab = await admin.get("/inquiries?tab=open");
+    check(
+      "logging a follow-up is the first thing done on it, so the New inquiry becomes Open, shown as In discussion",
+      (await inquiry()).stage === "in_discussion" && due.text.includes("Stage: New → In discussion.") && !newTab.text.includes("Kerala and Goa (test)") && openTab.text.includes("Kerala and Goa (test)") && openTab.text.includes("In discussion"),
+      `${(await inquiry()).stage} | ${openTab.text.slice(0, 200)}`,
+    );
     const dueHome = await admin.get("/");
     check("Follow-ups shows it under Due today", section(dueHome, "Due today").includes("Kerala and Goa (test)") && !section(dueHome, "Overdue").includes("Kerala and Goa (test)"), dueHome.text.slice(0, 300));
     await col("inquiries").updateOne({ _id: inq1._id }, { $set: { followUpOn: plus(-3) } }); // as if three days had passed
@@ -926,23 +936,66 @@ const PHASES = {
   },
 
   async v() {
-    const { admin, today, iPage, inq, versions, history } = await rounds();
+    const { admin, today, plus, iPage, inq, versions, history } = await rounds();
     const q = (await versions()).at(-1);
     const which = await admin.submit(iPage, 'name="answer"', { answer: "accepted", on: today });
     check("accepting a quote with two options needs to say which one", which.text.includes("Say which option they chose.") && (await versions()).at(-1).status === "sent", which.text.slice(0, 200));
-    const approved = await admin.submit(iPage, 'name="answer"', { answer: "accepted", on: today, optionId: q.options[1].id });
+    const accepted = await admin.submit(iPage, 'name="answer"', { answer: "accepted", on: today, optionId: q.options[1].id });
     const i = await inq();
     const done = (await versions()).at(-1);
     const lines = await history();
-    check("the customer accepting an option makes the inquiry Approved and marks the option as chosen", approved.text.includes(`the customer accepted Quote v${q.no}.`) && i.stage === "approved" && i.openVersions === 0 && done.status === "accepted" && done.acceptedOptionId === q.options[1].id && approved.text.includes("Chosen"), approved.text.slice(0, 200));
+    check(
+      "the customer accepting an option marks it as chosen and the inquiry as Quote accepted: still an inquiry, with no trip yet",
+      accepted.text.includes(`the customer accepted Quote v${q.no}.`) && i.stage === "quote_accepted" && i.openVersions === 0 && done.status === "accepted" && done.acceptedOptionId === q.options[1].id && accepted.text.includes("Chosen") && accepted.text.includes("Quote accepted") && !i.tripId && (await col("trips").countDocuments({ customerId: i.customerId })) === 0,
+      accepted.text.slice(0, 200),
+    );
     check("the history names the option and its price", lines.some((l) => l === `The customer accepted Quote v${q.no}, Option 2 (AUD 3,685 per person, AUD 14,740 for 4 people).`) && lines.some((l) => l.startsWith(`Prices set on Quote v${q.no}: Option 1 AUD 3,043 per person; Option 2 AUD 3,685 per person.`)), lines.slice(-6).join(" | "));
     check(
       "the history tells the whole story in order, with each stage change after the step that caused it",
-      ["Asked Test Rounds Supplier (test) for an itinerary.", "Stage: New → With supplier.", "Test Rounds Supplier (test) answered", "Itinerary v1 added", "Itinerary v1 sent to the customer.", "Stage: With supplier → With customer.", "The customer asked for changes to Itinerary v1: Swap the Munnar hotel.", "The customer accepted Itinerary v3.", "Stage: With customer → Itinerary agreed.", "Asked Test Rounds Supplier (test) for a price.", "Stage: Itinerary agreed → Quote requested.", "Stage: Quote requested → Quote sent.", "Stage: Quote sent → Approved."]
+      ["Asked Test Rounds Supplier (test) for an itinerary.", "Stage: New → With supplier.", "Test Rounds Supplier (test) answered", "Itinerary v1 added", "Itinerary v1 sent to the customer.", "Stage: With supplier → With customer.", "The customer asked for changes to Itinerary v1: Swap the Munnar hotel.", "The customer accepted Itinerary v3.", "Stage: With customer → Itinerary agreed.", "Asked Test Rounds Supplier (test) for a price.", "Stage: Itinerary agreed → Quote requested.", "Stage: Quote requested → Quote sent.", "Stage: Quote sent → Quote accepted."]
         .reduce((at, want) => (at < 0 ? at : lines.findIndex((l, n) => n >= at && l.startsWith(want)) < 0 ? -1 : lines.findIndex((l, n) => n >= at && l.startsWith(want)) + 1), 0) > 0,
       lines.join(" | ").slice(0, 900),
     );
-    check("an approved inquiry keeps both lists but offers nothing more to add", approved.text.includes("Itinerary v1") && approved.text.includes("Test Rounds Supplier (test)") && !approved.text.includes("Ask a supplier") && !approved.html.includes('name="supplierId" required') && !approved.html.includes('name="fromRequestId"') && !approved.html.includes('name="answer"'));
+    // ---- won: the inquiry becomes a trip
+    const supplier = await col("suppliers").findOne({ name: "Test Rounds Supplier (test)" });
+    check("with the quote accepted, the inquiry offers Won: start the trip, with the supplier already chosen", accepted.text.includes("Won: start the trip") && accepted.text.includes("The customer has accepted the quote.") && new RegExp(`<option[^>]*value="${supplier._id}"[^>]*selected`).test(accepted.html), accepted.text.slice(0, 200));
+    const noDates = await admin.submit(iPage, 'name="dateFrom"', { dateFrom: "", dateTo: "" }, "Won: start the trip");
+    check("starting the trip needs its dates, and nothing is made without them", noDates.text.includes("Give the day they leave.") && (await inq()).stage === "quote_accepted" && (await col("trips").countDocuments({ customerId: i.customerId })) === 0, noDates.text.slice(0, 200));
+    const won = await admin.submit(iPage, 'name="dateFrom"', { dateFrom: plus(40), dateTo: plus(52), supplierRef: " RS  901 " }, "Won: start the trip");
+    const after = await inq();
+    const trip = await col("trips").findOne({ customerId: i.customerId });
+    const tripHist = trip ? (await col("activity").find({ tripId: trip._id }).sort({ at: 1 }).toArray()).map((a) => a.text) : [];
+    check(
+      "Won closes the inquiry and starts a trip from it: same customer, places, travellers and person looking after it, with the supplier and the accepted quote",
+      !!trip && won.path.startsWith(`/trips/${trip._id}`) && won.text.includes(`Won. Trip ${trip.tripNo} has started`) && /^JU-\d{4}-\d{3,}$/.test(trip.tripNo) && trip.inquiryId === after._id && trip.inquiryNo === after.inquiryNo && trip.versionId === done._id && trip.destinations === after.destinations && trip.dateFrom === plus(40) && trip.dateTo === plus(52) &&
+        trip.supplierId === supplier._id && trip.supplierName === supplier.name && trip.supplierRef === "RS 901" && trip.ownerId === after.ownerId && trip.adults === after.adults && !trip.money && !trip.cancelled &&
+        after.stage === "won" && after.tripId === trip._id && after.tripNo === trip.tripNo && !after.followUpOn,
+      `${won.path} ${JSON.stringify(trip ?? {}).slice(0, 400)} | ${after.stage}`,
+    );
+    check(
+      "both histories say what happened",
+      (await history()).at(-1) === `Won: Quote accepted → Won. Trip ${trip.tripNo} started.` && tripHist[0].startsWith(`Trip started from ${after.inquiryNo} (Quote v${q.no} accepted): `) && tripHist[0].includes("Supplier: Test Rounds Supplier (test).") && tripHist[0].includes("Supplier's reference: RS 901."),
+      `${(await history()).at(-1)} | ${tripHist.join(" | ")}`,
+    );
+    check(
+      "the trip's page shows it In progress, where it came from, the quote accepted, and that no money is recorded yet",
+      won.text.includes("In progress") && won.text.includes(`Inquiry ${after.inquiryNo}`) && won.text.includes(`Quote v${q.no} · Option 2: AUD 3,685 per person, AUD 14,740 for 4 people`) && won.text.includes("Leaves in 40 days") && won.text.includes("Not recorded yet.") && won.text.includes("Test Rounds Supplier (test)") && won.text.includes("supplier ref RS 901"),
+      won.text.slice(0, 400),
+    );
+    const closed = await admin.get(iPage);
+    check(
+      "the won inquiry is kept as it was and points to its trip, with nothing more to add, move or edit",
+      closed.text.includes(`This inquiry became trip ${trip.tripNo}`) && closed.html.includes(`href="/trips/${trip._id}"`) && closed.text.includes("Itinerary v1") && closed.text.includes("Test Rounds Supplier (test)") && !closed.text.includes("Ask a supplier") && !closed.html.includes('name="supplierId"') && !closed.html.includes('name="fromRequestId"') && !closed.html.includes('name="answer"') && !closed.html.includes('name="stage"') && !closed.html.includes('name="reason"') && !closed.html.includes(`href="/inquiries/${after._id}/edit"`) && !closed.text.includes("Trip money"),
+      closed.text.slice(0, 300),
+    );
+    const twice = await admin.post(accepted, 'name="dateFrom"', { dateFrom: plus(40), dateTo: plus(52) }, "Won: start the trip");
+    check("pressing Won again from a page left open makes no second trip", twice.text.includes("already won") && (await col("trips").countDocuments({ customerId: i.customerId })) === 1, twice.text.slice(0, 200));
+    const wonTab = await admin.get("/inquiries?tab=won");
+    const openList = await admin.get("/inquiries?tab=open");
+    const tripsTab = await admin.get("/trips");
+    check("it is under Won on Inquiries (not Open), and under In progress on Trips", wonTab.text.includes(after.destinations) && wonTab.text.includes(`Trip ${trip.tripNo}`) && !openList.text.includes(after.destinations) && tripsTab.text.includes(after.destinations) && tripsTab.text.includes(trip.tripNo) && tripsTab.text.includes("No trip money recorded"), `${wonTab.text.slice(0, 200)} || ${tripsTab.text.slice(0, 200)}`);
+    const home = await admin.get("/?who=all");
+    check("a won inquiry is no longer on Follow-ups", !home.html.includes(`href="/inquiries/${after._id}"`), home.text.slice(0, 200));
   },
 
   // ------------------------------------------------------------ the customer's private link (w, x; y is run by itself with a made-up email key)
@@ -1029,8 +1082,8 @@ const PHASES = {
     const last = (await activity()).filter((a) => a.kind === "version").at(-1);
     const mail = await lastMail("customer_answer");
     check(
-      "the customer accepting an option on their link makes the inquiry Approved, records the option, and emails staff",
-      done.status === "accepted" && done.acceptedOptionId === opts[1].id && done.answeredBy === "customer" && i.stage === "approved" && last.text === "The customer accepted Quote v2, Option 2 (AUD 2,950 per person, AUD 5,900 for 2 people) on their link. Looks great." && mail.subject === "Test Link Example accepted Quote v2" && mail.text.includes("Option 2: AUD 2,950 per person, AUD 5,900 for 2 people. They added: Looks great."),
+      "the customer accepting an option on their link makes the inquiry Quote accepted (no trip yet), records the option, and emails staff",
+      done.status === "accepted" && done.acceptedOptionId === opts[1].id && done.answeredBy === "customer" && i.stage === "quote_accepted" && !i.tripId && last.text === "The customer accepted Quote v2, Option 2 (AUD 2,950 per person, AUD 5,900 for 2 people) on their link. Looks great." && mail.subject === "Test Link Example accepted Quote v2" && mail.text.includes("Option 2: AUD 2,950 per person, AUD 5,900 for 2 people. They added: Looks great."),
       `${done.status} ${i.stage} | ${last.text} | ${mail?.subject}`,
     );
     check("the link then thanks them and names what they chose, with nothing left to press", yes.text.includes("Thank you: you accepted this quote") && yes.text.includes("You chose Option 2: AUD 2,950 per person, AUD 5,900 for 2 people.") && !yes.html.includes('value="accepted"'), yes.text.slice(0, 300));
@@ -1090,8 +1143,8 @@ const PHASES = {
     check("it moves to the new person's Follow-ups and off yours", nowStaff.text.includes("Uttarakhand (test)") && !nowAdmin.text.includes("Uttarakhand (test)"), nowStaff.text.slice(0, 300));
     const again = await admin.submit(iPage, "Where things stand", { to: other._id, note: "" }, "Hand over");
     check("handing it to the person who already has it is refused", again.text.includes("Test Staff is already looking after it.") && (await activity()).filter((a) => a.kind === "handover").length === 1, again.text.slice(0, 200));
-    const list = await admin.get(`/inquiries?who=${other._id}`);
-    const nobody = await admin.get("/inquiries?who=nobody");
+    const list = await admin.get(`/inquiries?tab=all&who=${other._id}`);
+    const nobody = await admin.get("/inquiries?tab=all&who=nobody");
     check("the inquiry list can show one person's inquiries, or those nobody looks after", list.text.includes("Uttarakhand (test)") && list.text.includes("Looked after by Test Staff") && !nobody.text.includes("Uttarakhand (test)"), list.text.slice(0, 300));
   },
 
@@ -1204,14 +1257,19 @@ const PHASES = {
     await col("rate_limits").deleteMany({ _id: /^website-(ip|all):/ });
   },
 
-  // ------------------------------------------------------------ past customers: trips that already happened
-  async past() {
-    const { admin, plus } = await crm();
+  // ------------------------------------------------------------ trips: added directly, their money, documents, status, team and Analytics
+  async trips() {
+    const { admin, plus, section } = await crm();
     const me = await person(ADMIN);
+    const other = await person(STAFF);
+    if (!other) throw new Error("phase trips needs the test staff person: run phase b before it");
     const list = await admin.get("/customers");
-    check("Customers offers to add a past customer, and no Add an inquiry button", list.text.includes("+ Add a past or booked trip") && !list.html.includes(`href="/inquiries/new"`), list.text.slice(0, 200));
-    const form = await admin.get("/customers/past");
-    check("the past customer form asks for first and last name, and for revenue, supplier cost and commission with their currencies", ["firstName", "lastName", "revenueAmount", "revenueCurrency", "costAmount", "costCurrency", "commissionAmount", "commissionCurrency"].every((n) => form.html.includes(`name="${n}"`)) && form.text.includes("Total amount paid for the trip (revenue)"), form.text.slice(0, 200));
+    check("Customers offers to add a past or booked trip, and no Add an inquiry button", list.text.includes("+ Add a past or booked trip") && list.html.includes('href="/trips/new"') && !list.html.includes(`href="/inquiries/new"`), list.text.slice(0, 200));
+    const tripsPage = await admin.get("/trips");
+    const tabNames = [...tripsPage.html.matchAll(/<a[^>]*href="\/trips\?tab=([a-z_]+)"[^>]*>([^<(]+)\(/g)].map((m) => `${m[1]}:${m[2].trim()}`);
+    check("Trips is in the header with the tabs In progress, In transit, Travelled, Cancelled and All, and its own add button", tripsPage.html.includes('href="/trips"') && tabNames.join() === "in_progress:In progress,in_transit:In transit,travelled:Travelled,cancelled:Cancelled,all:All" && tripsPage.text.includes("+ Add a past or booked trip"), `${tabNames.join()} | ${tripsPage.text.slice(0, 200)}`);
+    const form = await admin.get("/trips/new");
+    check("the trip form asks for first and last name, and for revenue, supplier cost and commission with their currencies", ["firstName", "lastName", "revenueAmount", "revenueCurrency", "costAmount", "costCurrency", "commissionAmount", "commissionCurrency"].every((n) => form.html.includes(`name="${n}"`)) && form.text.includes("Total amount paid for the trip (revenue)"), form.text.slice(0, 200));
     check("the trip's dates can be in the future (a booked trip): the browser is not told to stop at today", /name="dateFrom"/.test(form.html) && !/name="date(From|To)"[^>]*max=/.test(form.html) && !/max="[^"]*"[^>]*name="date(From|To)"/.test(form.html), form.html.match(/<input[^>]*name="date(From|To)"[^>]*>/g)?.join(" "));
     const supplier = await col("suppliers").findOne({ name: /\(test\)$/, active: true });
     const trip = {
@@ -1219,140 +1277,208 @@ const PHASES = {
       revenueAmount: "8,400", revenueCurrency: "AUD", costAmount: "350,000", costCurrency: "INR", costRate: "50", costRateSource: "typed", commissionAmount: "-200", commissionCurrency: "AUD",
       supplierId: supplier?._id ?? "", supplierRef: "  TD   4471 ", notes: "Loved the palace hotels.", contactOn: plus(30),
     };
-    const count0 = await col("inquiries").countDocuments({});
-    await admin.submit("/customers/past", 'name="destinations"', { ...trip, revenueAmount: "" }, "Add trip");
-    await admin.submit("/customers/past", 'name="destinations"', { ...trip, costAmount: "" }, "Add trip");
-    check("what was paid to the supplier is needed too: without it nothing is saved", (await col("inquiries").countDocuments({})) === count0 && !(await col("customers").findOne({ email: "test-past@example.invalid" })));
-    check("revenue is needed (0 when not known): without it nothing is saved", (await col("inquiries").countDocuments({})) === count0 && !(await col("customers").findOne({ email: "test-past@example.invalid" })));
-    const saved = await admin.submit("/customers/past", 'name="destinations"', trip, "Add trip");
+    const count0 = await col("trips").countDocuments({});
+    const inq0 = await col("inquiries").countDocuments({});
+    await admin.submit("/trips/new", 'name="destinations"', { ...trip, revenueAmount: "" }, "Add trip");
+    await admin.submit("/trips/new", 'name="destinations"', { ...trip, costAmount: "" }, "Add trip");
+    check("revenue and what was paid to the supplier are both needed (0 when not known): without them nothing is saved", (await col("trips").countDocuments({})) === count0 && !(await col("customers").findOne({ email: "test-past@example.invalid" })));
+    const saved = await admin.submit("/trips/new", 'name="destinations"', trip, "Add trip");
     const c = await col("customers").findOne({ email: "test-past@example.invalid" });
-    const i = c ? await col("inquiries").findOne({ customerId: c._id }) : null;
-    const hist = i ? (await col("activity").find({ inquiryId: i._id }).sort({ at: 1 }).toArray()).map((a) => a.text) : [];
+    const tr = c ? await col("trips").findOne({ customerId: c._id }) : null;
+    const trip1 = () => col("trips").findOne({ _id: tr._id });
+    const tripHist = async (id = tr._id) => (await col("activity").find({ tripId: id }).sort({ at: 1 }).toArray()).map((x) => x.text);
+    const lastLine = async (id = tr._id) => (await col("activity").find({ tripId: id }).sort({ at: -1 }).limit(1).next())?.text;
+    const hist = tr ? await tripHist() : [];
+    const tPage = `/trips/${tr?._id}`;
+    const year = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", year: "numeric" }).format(new Date());
     check(
-      "a past customer is added with first and last name and their trip, kept as Travelled, with the supplier and how they found us",
-      saved.path.startsWith(`/customers/${c?._id}`) && saved.text.includes("Past trip added.") && c.firstName === "Test" && c.lastName === "Past Example" && c.name === "Test Past Example" && i?.stage === "travelled" && i.source === "referral" && i.referredBy === "Asha (test)" && i.adults === 2 && i.children === 1 && i.dateTo === plus(-188) && !i.followUpOn && (!supplier || i.supplierName === supplier.name),
-      `${saved.path} ${JSON.stringify(c ?? {}).slice(0, 200)} ${JSON.stringify(i ?? {}).slice(0, 300)}`,
+      "a past trip is added as a trip (no inquiry is made), with the customer's first and last name, the supplier, how they found us, and whoever added it looking after it",
+      !!tr && saved.path.startsWith(tPage) && saved.text.includes(`Trip ${tr.tripNo} added.`) && c.firstName === "Test" && c.lastName === "Past Example" && c.name === "Test Past Example" && (await col("inquiries").countDocuments({})) === inq0 && !tr.inquiryId &&
+        tr.source === "referral" && tr.referredBy === "Asha (test)" && tr.adults === 2 && tr.children === 1 && tr.dateFrom === plus(-200) && tr.dateTo === plus(-188) && tr.ownerId === me._id && (!supplier || (tr.supplierId === supplier._id && tr.supplierName === supplier.name)),
+      `${saved.path} ${JSON.stringify(c ?? {}).slice(0, 200)} ${JSON.stringify(tr ?? {}).slice(0, 300)}`,
+    );
+    check(
+      "it gets a JU trip number for the year it was added, keeps the supplier's reference tidied, and its history starts with what was added",
+      new RegExp(`^JU-${year}-\\d{3,}$`).test(tr.tripNo ?? "") && tr.supplierRef === "TD 4471" && saved.text.includes(tr.tripNo) && saved.text.includes("supplier ref TD 4471") && hist[0].startsWith("Past trip added: ") && hist[0].includes("(Referral)") && hist[0].includes("Supplier's reference: TD 4471."),
+      `${tr.tripNo} ${tr.supplierRef} | ${hist[0]}`,
     );
     check(
       "its money is kept in each currency with the AUD value: revenue, supplier cost at the typed rate, and a negative commission",
-      i?.money?.revenue?.aud === 8400 && i.money.cost?.amount === 350000 && i.money.cost.currency === "INR" && i.money.cost.rate === 50 && i.money.cost.rateSource === "typed" && i.money.cost.aud === 7000 && i.money.commission?.aud === -200 &&
+      tr?.money?.revenue?.aud === 8400 && tr.money.cost?.amount === 350000 && tr.money.cost.currency === "INR" && tr.money.cost.rate === 50 && tr.money.cost.rateSource === "typed" && tr.money.cost.aud === 7000 && tr.money.commission?.aud === -200 &&
         hist.includes("Trip money: revenue AUD 8,400, supplier INR 350,000 (AUD 7,000 at 50), commission AUD -200. Profit AUD 1,200."),
-      `${JSON.stringify(i?.money ?? {}).slice(0, 400)} | ${hist.join(" | ")}`,
+      `${JSON.stringify(tr?.money ?? {}).slice(0, 400)} | ${hist.join(" | ")}`,
     );
     const task = c ? await col("tasks").findOne({ customerId: c._id }) : null;
-    check("the day to get in touch again becomes a task for you, on the customer", task?.forId === me._id && task.dueOn === plus(30) && task.status === "open" && task.text.includes("Rajasthan (past test)"), JSON.stringify(task ?? {}));
-    const home = await admin.get("/");
-    const page = await admin.get(`/inquiries/${i?._id}`);
-    const tab = await admin.get("/inquiries?tab=travelled");
-    check("it is not on Follow-ups, shows as Travelled with its trip money and profit, and is listed under Travelled", !home.html.includes(`href="/inquiries/${i?._id}"`) && page.text.includes("Travelled") && page.text.includes("Trip money") && page.text.includes("INR 350,000 (AUD 7,000 at 50)") && page.text.includes("AUD 1,200") && tab.text.includes("Rajasthan (past test)"), page.text.slice(0, 300));
+    check("the day to get in touch again becomes a task for you, on the customer", task?.forId === me._id && task.dueOn === plus(30) && task.status === "open" && !task.tripId && task.text.includes("Rajasthan (past test)"), JSON.stringify(task ?? {}));
+    const travelledTab = await admin.get("/trips?tab=travelled");
+    const allInquiries = await admin.get("/inquiries?tab=all");
+    check(
+      "its page shows it as Travelled with its trip money and profit, and that it was added with no inquiry; it is under Travelled on Trips and nowhere on Inquiries",
+      saved.text.includes("Travelled") && saved.text.includes("Came back") && saved.text.includes("Added directly, with no inquiry") && saved.text.includes("Trip money") && saved.text.includes("INR 350,000 (AUD 7,000 at 50)") && saved.text.includes("AUD 1,200") && travelledTab.text.includes("Rajasthan (past test)") && !allInquiries.text.includes("Rajasthan (past test)"),
+      saved.text.slice(0, 300),
+    );
     const cust = await admin.get(`/customers/${c?._id}`);
-    check("the customer's page has the trip, their first and last name to edit, and offers to add another past trip", cust.text.includes("Rajasthan (past test)") && cust.text.includes("+ Add a past or booked trip") && /name="firstName"[^>]*value="Test"/.test(cust.html) && /name="lastName"[^>]*value="Past Example"/.test(cust.html), cust.text.slice(0, 300));
+    check(
+      "the customer's page lists the trip under Trips (and no inquiries), has their first and last name to edit, and offers to add another trip",
+      section(cust, "Trips").includes("Rajasthan (past test)") && section(cust, "Trips").includes(tr.tripNo) && section(cust, "Inquiries").includes("No inquiries.") && cust.html.includes(`href="/trips/new?customer=${c._id}"`) && /name="firstName"[^>]*value="Test"/.test(cust.html) && /name="lastName"[^>]*value="Past Example"/.test(cust.html),
+      cust.text.slice(0, 300),
+    );
 
-    // Changing the trip money afterwards, from the trip itself. Every amount is needed; 0 is a real answer.
+    // Changing the trip money afterwards, on the trip. Every amount is needed; 0 is a real answer.
     const base = { revenueAmount: "9,000", revenueCurrency: "AUD", costAmount: "7,000", costCurrency: "AUD", commissionCurrency: "AUD", supplierId: supplier?._id ?? "" };
-    const blank = await admin.submit(`/inquiries/${i._id}`, 'name="revenueAmount"', { ...base, commissionAmount: "" }, "Save trip money");
-    check("a blank commission is refused, asking for 0 instead, and nothing changes", blank.text.includes("The commission is needed. Put 0 if there was none.") && (await col("inquiries").findOne({ _id: i._id })).money.revenue.aud === 8400, blank.text.slice(0, 200));
-    const changed = await admin.submit(`/inquiries/${i._id}`, 'name="revenueAmount"', { ...base, commissionAmount: "0" }, "Save trip money");
-    const i2 = await col("inquiries").findOne({ _id: i._id });
-    check("the trip money can be changed on the trip, with 0 commission", changed.text.includes("Trip money saved.") && i2.money.revenue.aud === 9000 && i2.money.cost.aud === 7000 && i2.money.commission.aud === 0 && (await col("activity").find({ inquiryId: i._id }).sort({ at: -1 }).limit(1).next()).text === "Trip money: revenue AUD 9,000, supplier AUD 7,000, commission AUD 0. Profit AUD 2,000.", changed.text.slice(0, 200));
-    const wrong = await admin.submit(`/inquiries/${i._id}`, 'name="revenueAmount"', { revenueAmount: "lots", revenueCurrency: "AUD" }, "Save trip money");
-    check("an amount that is not a number is refused, and nothing changes", wrong.text.includes("The trip's revenue should be a number") && (await col("inquiries").findOne({ _id: i._id })).money.revenue.aud === 9000, wrong.text.slice(0, 200));
+    const blank = await admin.submit(tPage, 'name="revenueAmount"', { ...base, commissionAmount: "" }, "Save trip money");
+    check("a blank commission is refused, asking for 0 instead, and nothing changes", blank.text.includes("The commission is needed. Put 0 if there was none.") && (await trip1()).money.revenue.aud === 8400, blank.text.slice(0, 200));
+    const changed = await admin.submit(tPage, 'name="revenueAmount"', { ...base, commissionAmount: "0" }, "Save trip money");
+    const t2 = await trip1();
+    check("the trip money can be changed on the trip, with 0 commission", changed.text.includes("Trip money saved.") && t2.money.revenue.aud === 9000 && t2.money.cost.aud === 7000 && t2.money.commission.aud === 0 && (await lastLine()) === "Trip money: revenue AUD 9,000, supplier AUD 7,000, commission AUD 0. Profit AUD 2,000.", changed.text.slice(0, 200));
+    const wrong = await admin.submit(tPage, 'name="revenueAmount"', { revenueAmount: "lots", revenueCurrency: "AUD" }, "Save trip money");
+    check("an amount that is not a number is refused, and nothing changes", wrong.text.includes("The trip's revenue should be a number") && (await trip1()).money.revenue.aud === 9000, wrong.text.slice(0, 200));
 
     // References and documents.
-    const year = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", year: "numeric" }).format(new Date());
-    const iRef = await col("inquiries").findOne({ _id: i._id });
-    const refPage = await admin.get(`/inquiries/${i._id}`);
-    check(
-      "a past trip gets a JU trip number for the year it was added, and keeps the supplier's reference tidied",
-      new RegExp(`^JU-${year}-\\d{3,}$`).test(iRef.tripNo ?? "") && iRef.supplierRef === "TD 4471" && refPage.text.includes(iRef.tripNo) && refPage.text.includes("supplier ref TD 4471") && hist.some((l) => l.includes("Supplier's reference: TD 4471.")),
-      `${iRef.tripNo} ${iRef.supplierRef}`,
-    );
-    const found1 = await admin.get(`/inquiries?tab=all&q=${encodeURIComponent(iRef.tripNo ?? "x")}`);
-    const found2 = await admin.get(`/inquiries?tab=all&q=${encodeURIComponent("TD 4471")}`);
-    check("searching Inquiries finds the trip by its JU number and by the supplier's reference", found1.text.includes("Rajasthan (past test)") && found2.text.includes("Rajasthan (past test)"), `${found1.text.slice(0, 200)} || ${found2.text.slice(0, 200)}`);
-    const refSaved = await admin.submit(`/inquiries/${i._id}`, 'name="supplierRef"', { supplierRef: "TD-4471-B" }, "Save");
-    check("the supplier's reference can be changed on the trip", refSaved.text.includes("Supplier's reference saved.") && (await col("inquiries").findOne({ _id: i._id })).supplierRef === "TD-4471-B", refSaved.text.slice(0, 200));
+    const found1 = await admin.get(`/trips?q=${encodeURIComponent(tr.tripNo)}`);
+    const found2 = await admin.get(`/trips?q=${encodeURIComponent("TD 4471")}`);
+    const found3 = await admin.get(`/trips?q=${encodeURIComponent("test past example")}`);
+    check("searching Trips finds it by its JU number, by the supplier's reference and by the customer, whichever tab it is under", found1.text.includes("Rajasthan (past test)") && found2.text.includes("Rajasthan (past test)") && found3.text.includes("Rajasthan (past test)"), `${found1.text.slice(0, 200)} || ${found2.text.slice(0, 200)}`);
+    const refSaved = await admin.submit(tPage, 'name="supplierRef"', { supplierRef: "TD-4471-B" }, "Save");
+    check("the supplier's reference can be changed on the trip", refSaved.text.includes("Supplier's reference saved.") && (await trip1()).supplierRef === "TD-4471-B" && (await lastLine()) === "Supplier's reference: TD-4471-B.", refSaved.text.slice(0, 200));
     const pdfFile = (name) => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" });
-    const docAdded = await admin.submit(`/inquiries/${i._id}`, 'name="kind"', { kind: "invoice", note: "Balance invoice (test)", file: pdfFile("Balance invoice.pdf") }, "Add document");
-    const withDoc = await col("inquiries").findOne({ _id: i._id });
+    const docAdded = await admin.submit(tPage, 'name="kind"', { kind: "invoice", note: "Balance invoice (test)", file: pdfFile("Balance invoice.pdf") }, "Add document");
+    const withDoc = await trip1();
     const doc = withDoc.documents?.[0];
-    const dl = doc ? await fetch(`${BASE}/inquiries/${i._id}/documents/${doc.id}/file`, { headers: { cookie: admin.header() } }) : null;
+    const dl = doc ? await fetch(`${BASE}${tPage}/documents/${doc.id}/file`, { headers: { cookie: admin.header() } }) : null;
     const dlText = dl ? Buffer.from(await dl.arrayBuffer()).toString("latin1") : "";
     check(
-      "an invoice can be added to a past trip, is listed, opens for a signed-in person, and is in the history",
-      docAdded.text.includes("Balance-invoice.pdf added.") && withDoc.documents.length === 1 && doc.kind === "invoice" && doc.note === "Balance invoice (test)" && docAdded.text.includes("Balance invoice (test)") && dl?.status === 200 && dlText.startsWith("%PDF") &&
-        (await col("activity").find({ inquiryId: i._id }).sort({ at: -1 }).limit(1).next()).text === "Document added: Invoice, Balance-invoice.pdf (Balance invoice (test)).",
-      `${docAdded.text.slice(0, 200)} ${dl?.status}`,
+      "an invoice can be added to a past trip, is kept with the trip's files, is listed, opens for a signed-in person, and is in the history",
+      docAdded.text.includes("Balance-invoice.pdf added.") && withDoc.documents.length === 1 && doc.kind === "invoice" && doc.note === "Balance invoice (test)" && doc.file.key.startsWith(`trips/${tr._id}/documents/`) && (await store.has(doc.file.key)) && docAdded.text.includes("Balance invoice (test)") && dl?.status === 200 && dlText.startsWith("%PDF") &&
+        (await lastLine()) === "Document added: Invoice, Balance-invoice.pdf (Balance invoice (test)).",
+      `${docAdded.text.slice(0, 200)} ${dl?.status} ${doc?.file?.key}`,
     );
-    const anon = doc ? await fetch(`${BASE}/inquiries/${i._id}/documents/${doc.id}/file`, { redirect: "manual" }) : null;
+    const anon = doc ? await fetch(`${BASE}${tPage}/documents/${doc.id}/file`, { redirect: "manual" }) : null;
     await anon?.arrayBuffer();
     check("a document can't be opened without signing in", anon && anon.status !== 200, anon?.status);
-    const notOk = await admin.submit(`/inquiries/${i._id}`, 'name="kind"', { kind: "ticket", file: new File(["just some text"], "notes.txt", { type: "text/plain" }) }, "Add document");
-    check("a file that isn't a PDF, Word file or picture is refused", notOk.text.includes("That file can't be used.") && (await col("inquiries").findOne({ _id: i._id })).documents.length === 1, notOk.text.slice(0, 200));
+    const notOk = await admin.submit(tPage, 'name="kind"', { kind: "ticket", file: new File(["just some text"], "notes.txt", { type: "text/plain" }) }, "Add document");
+    check("a file that isn't a PDF, Word file or picture is refused", notOk.text.includes("That file can't be used.") && (await trip1()).documents.length === 1, notOk.text.slice(0, 200));
 
-    const count = async () => col("inquiries").countDocuments({ customerId: c._id });
-    // A trip that is booked and paid but has not ended: kept as Approved with its money, then Travelled once it ends.
-    const bk = await admin.submit(`/customers/past?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (past test)", dateFrom: plus(3), dateTo: plus(20), adults: "2", children: "0", source: "referral", tripType: "holiday", revenueAmount: "0", revenueCurrency: "AUD", costAmount: "0", costCurrency: "AUD", commissionAmount: "0", commissionCurrency: "AUD" }, "Add trip");
-    const goa = await col("inquiries").findOne({ customerId: c._id, destinations: "Goa (past test)" });
-    const goaHome = await admin.get("/");
+    // ---- a trip's status follows its dates: nothing to press, and no overnight job to wait for
+    const count = async () => col("trips").countDocuments({ customerId: c._id });
+    const zero = { revenueAmount: "0", revenueCurrency: "AUD", costAmount: "0", costCurrency: "AUD", commissionAmount: "0", commissionCurrency: "AUD" };
+    const bk = await admin.submit(`/trips/new?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (past test)", dateFrom: plus(3), dateTo: plus(20), adults: "2", children: "0", source: "referral", tripType: "holiday", ...zero }, "Add trip");
+    const goa = await col("trips").findOne({ customerId: c._id, destinations: "Goa (past test)" });
+    const gPage = `/trips/${goa?._id}`;
+    const inProgress = await admin.get("/trips");
     check(
-      "a booked trip that has not ended is kept as Approved with its money, and is not on Follow-ups",
-      bk.text.includes("Booked trip added. It moves to Travelled the day after it ends.") && goa?.stage === "approved" && goa.money?.revenue?.aud === 0 && !goaHome.html.includes(`href="/inquiries/${goa._id}"`) && (await admin.get(`/inquiries/${goa?._id}`)).text.includes("Trip money"),
+      "a trip that is booked and has not left yet is In progress, with its own JU number, and is the first thing on Trips",
+      !!goa && bk.path.startsWith(gPage) && bk.text.includes("In progress") && bk.text.includes("Leaves in 3 days") && /^JU-\d{4}-\d{3,}$/.test(goa.tripNo) && goa.tripNo !== tr.tripNo && goa.money?.revenue?.aud === 0 && inProgress.text.includes("Goa (past test)") && !inProgress.text.includes("Rajasthan (past test)"),
       `${bk.text.slice(0, 200)} ${JSON.stringify(goa ?? {}).slice(0, 200)}`,
     );
-    run("db:move-ended");
-    check("before it ends it stays Approved", (await col("inquiries").findOne({ _id: goa._id })).stage === "approved");
-    await col("inquiries").updateOne({ _id: goa._id }, { $set: { dateFrom: plus(-20), dateTo: plus(-1) } });
-    const movedOut = run("db:move-ended");
-    const goaAfter = await col("inquiries").findOne({ _id: goa._id });
-    const goaLast = await col("activity").find({ inquiryId: goa._id }).sort({ at: -1 }).limit(1).next();
-    check("the day after it ends, it moves to Travelled by itself, with a line in its history", goaAfter.stage === "travelled" && movedOut.includes("trips moved to Travelled: 1") && goaLast?.text.startsWith("The trip ended on ") && goaLast.byName === "JU Customers", `${movedOut} ${goaAfter.stage} ${goaLast?.text}`);
+    const goaHome = await admin.get("/");
+    check("a trip is not a follow-up: it is not in the Follow-ups lists", !goaHome.html.includes(`href="${gPage}"`), goaHome.text.slice(0, 200));
+    await col("trips").updateOne({ _id: goa._id }, { $set: { dateFrom: plus(-2), dateTo: plus(5) } }); // as if five days had passed
+    const transit = await admin.get(gPage);
+    const transitTab = await admin.get("/trips?tab=in_transit");
+    check("from the day it starts it is In transit, saying when they are back", transit.text.includes("In transit") && transit.text.includes("Back in 5 days") && transitTab.text.includes("Goa (past test)") && !(await admin.get("/trips")).text.includes("Goa (past test)"), transit.text.slice(0, 200));
+    await col("trips").updateOne({ _id: goa._id }, { $set: { dateTo: plus(0) } });
+    check("on its last day it is still In transit", (await admin.get(gPage)).text.includes("Back today"));
+
+    // ---- editing a trip: dates and who is going
+    await admin.submit(`/customers/${c._id}`, "Add traveller", { firstName: "Test", lastName: "Kiran", relation: "Son", age: "9" });
+    const kiran = (await col("customers").findOne({ _id: c._id })).travellers[0];
+    const editPage = await admin.get(`${gPage}/edit`);
+    const details = { destinations: "Goa (past test)", adults: "2", children: "1", notes: "Beach side rooms." };
+    const badDates = await admin.submit(`${gPage}/edit`, 'name="destinations"', { ...details, dateFrom: plus(-1), dateTo: plus(-20) }, "Save trip");
+    check("the edit page offers the customer's travellers, and refuses dates the wrong way round", editPage.text.includes("Test Kiran (Son), 9") && badDates.path.startsWith(`${gPage}/edit`) && badDates.text.includes("They come back before they leave.") && (await col("trips").findOne({ _id: goa._id })).dateTo === plus(0), badDates.text.slice(0, 200));
+    const edited = await admin.submit(`${gPage}/edit`, 'name="destinations"', { ...details, dateFrom: plus(-20), dateTo: plus(-1), travellerIds: kiran.id }, "Save trip");
+    const goa2 = await col("trips").findOne({ _id: goa._id });
+    check(
+      "saving the new dates and who is going changes the trip and its status: the day after it ends it is Travelled",
+      edited.path.startsWith(gPage) && edited.text.includes("Saved.") && goa2.dateFrom === plus(-20) && goa2.dateTo === plus(-1) && goa2.children === 1 && goa2.travellerIds.join() === kiran.id && goa2.notes === "Beach side rooms." && edited.text.includes("Travelled") && edited.text.includes("Came back") && edited.text.includes("Test Kiran (Son), 9") && (await lastLine(goa._id)).startsWith("Details changed: dates, travellers, notes. Now "),
+      `${edited.text.slice(0, 200)} | ${await lastLine(goa._id)}`,
+    );
+
     const again = { ...trip, firstName: "Test Past", lastName: "Again", destinations: "Kerala (past test)", contactOn: "", revenueAmount: "0", costAmount: "0", commissionAmount: "0" };
-    await admin.submit("/customers/past", 'name="destinations"', again, "Add trip");
-    check("the same email again is caught before anything is saved", (await count()) === 2 && !(await col("customers").findOne({ name: "Test Past Again" })));
-    const added = await admin.submit("/customers/past", 'name="destinations"', { ...again, dupChoice: `use:${c._id}` }, "Add trip");
-    check("choosing the customer on file adds the trip to them", (await count()) === 3 && added.path.startsWith(`/customers/${c._id}`) && !(await col("customers").findOne({ name: "Test Past Again" })), added.path);
+    const dup = await admin.submit("/trips/new", 'name="destinations"', again, "Add trip");
+    check("the same email again is caught before anything is saved, saying how many trips they have", (await count()) === 2 && !(await col("customers").findOne({ name: "Test Past Again" })) && dup.text.includes("This looks like someone already on file") && dup.text.includes("2 trips or inquiries"), dup.text.slice(0, 300));
+    const added = await admin.submit("/trips/new", 'name="destinations"', { ...again, dupChoice: `use:${c._id}` }, "Add trip");
+    const kerala = await col("trips").findOne({ customerId: c._id, destinations: "Kerala (past test)" });
+    check("choosing the customer on file adds the trip to them", (await count()) === 3 && added.path.startsWith(`/trips/${kerala?._id}`) && !(await col("customers").findOne({ name: "Test Past Again" })), added.path);
 
     // The customer paid the supplier directly: the amount is typed once, and the supplier paid us a commission.
-    const dir = await admin.submit(`/customers/past?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (direct test)", dateFrom: plus(-40), dateTo: plus(-33), adults: "2", children: "0", source: "referral", referredBy: "Asha (test)", tripType: "holiday", paidTo: "supplier", revenueAmount: "100,000", revenueCurrency: "INR", revenueRate: "50", revenueRateSource: "typed", commissionAmount: "150", commissionCurrency: "AUD" }, "Add trip");
-    const d = await col("inquiries").findOne({ customerId: c._id, destinations: "Goa (direct test)" });
-    const dHist = d ? (await col("activity").find({ inquiryId: d._id }).sort({ at: -1 }).limit(1).next())?.text : "";
+    const dir = await admin.submit(`/trips/new?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (direct test)", dateFrom: plus(-40), dateTo: plus(-33), adults: "2", children: "0", source: "referral", referredBy: "Asha (test)", tripType: "holiday", paidTo: "supplier", revenueAmount: "100,000", revenueCurrency: "INR", revenueRate: "50", revenueRateSource: "typed", commissionAmount: "150", commissionCurrency: "AUD" }, "Add trip");
+    const d = await col("trips").findOne({ customerId: c._id, destinations: "Goa (direct test)" });
+    const dHist = d ? await lastLine(d._id) : "";
     check(
       "a trip paid to the supplier directly keeps one amount as both what the customer paid and the supplier cost, and the profit is the commission",
-      dir.text.includes("Past trip added.") && d?.money?.paidTo === "supplier" && d.money.revenue.aud === 2000 && d.money.cost.aud === 2000 && d.money.cost.currency === "INR" && d.money.commission.aud === 150 && dHist === "Trip money: the customer paid the supplier directly INR 100,000 (AUD 2,000 at 50), commission AUD 150. Profit AUD 150.",
+      dir.text.includes(`Trip ${d?.tripNo} added.`) && d?.money?.paidTo === "supplier" && d.money.revenue.aud === 2000 && d.money.cost.aud === 2000 && d.money.cost.currency === "INR" && d.money.commission.aud === 150 && dHist === "Trip money: the customer paid the supplier directly INR 100,000 (AUD 2,000 at 50), commission AUD 150. Profit AUD 150.",
       `${JSON.stringify(d?.money ?? {}).slice(0, 300)} | ${dHist}`,
     );
-    const dPage = await admin.get(`/inquiries/${d?._id}`);
-    check("its trip page says the customer paid the supplier directly", dPage.text.includes("The supplier directly") && dPage.text.includes("Total the customer paid the supplier") && dPage.text.includes("Commission the supplier paid us") && dPage.text.includes("AUD 150"), dPage.text.slice(0, 300));
+    check("its trip page says the customer paid the supplier directly", dir.text.includes("The supplier directly") && dir.text.includes("Total the customer paid the supplier") && dir.text.includes("Commission the supplier paid us") && dir.text.includes("AUD 150"), dir.text.slice(0, 300));
+
+    // ---- cancelling
+    const kPage = `/trips/${kerala._id}`;
+    const noWhy = await admin.submit(kPage, 'name="reason"', { reason: " " }, "Cancel the trip");
+    check("cancelling a trip needs a reason", noWhy.text.includes("Say why the trip was cancelled.") && !(await col("trips").findOne({ _id: kerala._id })).cancelled, noWhy.text.slice(0, 200));
+    const off = await admin.submit(kPage, 'name="reason"', { reason: "Visa refused (test)" }, "Cancel the trip");
+    const kOff = await col("trips").findOne({ _id: kerala._id });
+    const cancelledTab = await admin.get("/trips?tab=cancelled");
+    check(
+      "a cancelled trip stays on record as Cancelled with the reason and who, keeps its money, and moves to the Cancelled tab",
+      off.text.includes("Trip cancelled.") && kOff.cancelled?.reason === "Visa refused (test)" && kOff.cancelled.byName === "Test Admin" && !!kOff.money && off.text.includes("Cancelled") && off.text.includes("Visa refused (test)") && (await lastLine(kerala._id)) === "Trip cancelled: Visa refused (test)" && cancelledTab.text.includes("Kerala (past test)") && !(await admin.get("/trips?tab=travelled")).text.includes("Kerala (past test)"),
+      off.text.slice(0, 300),
+    );
+
+    // ---- the team on a trip: tasks, notes and handing over, as on an inquiry
+    const setTask = await admin.submit(tPage, "Ask Travel Dilse for the Munnar", { text: "Send the feedback form (test)", forId: other._id, dueOn: plus(2) }, "Add task");
+    const tTask = await col("tasks").findOne({ tripId: tr._id });
+    const everyone = await admin.get("/?who=all");
+    check(
+      "a task for someone is saved on the trip, written in its history, and shows on Follow-ups with a link to the trip",
+      tTask?.status === "open" && tTask.forId === other._id && tTask.customerId === c._id && !tTask.inquiryId && setTask.text.includes("Task added for Test Staff.") && (await lastLine()).startsWith("Task for Test Staff: Send the feedback form (test) (by ") && everyone.text.includes("Send the feedback form (test)") && everyone.html.includes(`href="${tPage}"`),
+      `${setTask.text.slice(0, 200)} | ${await lastLine()}`,
+    );
+    const doneTask = await admin.submit(tPage, `value="${tTask._id}"`, {}, "Done");
+    check("ticking it done on the trip closes it and writes it in the trip's history", (await col("tasks").findOne({ _id: tTask._id })).status === "done" && doneTask.text.includes("Done: Send the feedback form (test)") && (await lastLine()) === "Task done: Send the feedback form (test)", doneTask.text.slice(0, 200));
+    const noted = await admin.submit(tPage, 'name="text"', { text: "They want Ladakh next year (test).", forId: other._id });
+    const note = await col("activity").findOne({ tripId: tr._id, kind: "note" });
+    check("a note on a trip, for someone, is in its history and waits for them to see it", noted.text.includes("Note added for Test Staff.") && note?.forId === other._id && !note.seenAt && !note.inquiryId && noted.text.includes("They want Ladakh next year (test)."), noted.text.slice(0, 200));
+    const handed = await admin.submit(tPage, 'name="to"', { to: other._id, note: "Yours from here (test)." }, "Hand over");
+    const custAfter = await admin.get(`/customers/${c._id}`);
+    check(
+      "a trip can be handed over, with the note in its history",
+      handed.text.includes("Handed over to Test Staff.") && (await trip1()).ownerId === other._id && (await lastLine()) === "Handed over from Test Admin to Test Staff. Yours from here (test)." && handed.text.includes("looked after by Test Staff"),
+      `${handed.text.slice(0, 200)} | ${await lastLine()}`,
+    );
+    check("with no open inquiry and no unfinished trip, the customer page says nobody is looking after them right now", custAfter.text.includes("No open inquiries or unfinished trips, so nobody is looking after this customer right now."), custAfter.text.slice(0, 300));
 
     // Only admins delete a document, and its file goes too.
-    const docNow = (await col("inquiries").findOne({ _id: i._id })).documents[0];
-    const gone = await admin.submit(`/inquiries/${i._id}`, `value="${docNow.id}"`, {}, "Delete for good");
-    const after = await fetch(`${BASE}/inquiries/${i._id}/documents/${docNow.id}/file`, { headers: { cookie: admin.header() } });
+    const docNow = (await trip1()).documents[0];
+    const gone = await admin.submit(tPage, `value="${docNow.id}"`, {}, "Delete for good");
+    const after = await fetch(`${BASE}${tPage}/documents/${docNow.id}/file`, { headers: { cookie: admin.header() } });
     await after.arrayBuffer();
-    check("an admin can delete a document, and it can't be opened any more", gone.text.includes("Document deleted.") && (await col("inquiries").findOne({ _id: i._id })).documents.length === 0 && after.status === 404, `${gone.text.slice(0, 160)} ${after.status}`);
-    // A booked trip gets its number too.
-    check("a booked trip gets a JU trip number as well", /^JU-\d{4}-\d{3,}$/.test((await col("inquiries").findOne({ _id: goa._id })).tripNo ?? ""));
+    check("an admin can delete a document: it can't be opened any more and its file is gone", gone.text.includes("Document deleted.") && (await trip1()).documents.length === 0 && after.status === 404 && !(await store.has(docNow.file.key)), `${gone.text.slice(0, 160)} ${after.status}`);
 
-    // Analytics: admins only, adding up the trips that have money.
+    // ---- Analytics: admins only, adding up the trips that have money
     const an = await admin.get(`/analytics?fy=all`);
     check(
-      "Analytics adds up revenue, supplier cost and profit, splits out trips paid to suppliers directly, flags the trip with revenue 0, and lists by supplier and destination",
+      "Analytics adds up revenue, supplier cost and profit from trips, splits out trips paid to suppliers directly, flags the trips with revenue 0, says a cancelled trip is counted, and lists by supplier and destination",
       an.text.includes("Who the customer paid") && an.text.includes("Paid to the supplier directly") && an.text.includes("$2,150") && an.text.includes("$11,000") && an.text.includes("$2,000 of it paid to suppliers directly") &&
-        an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && an.text.includes("revenue entered as 0") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
+        an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && an.text.includes("revenue entered as 0") && an.text.includes("Includes 1 cancelled trip, with the money left on it.") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
       an.text.slice(0, 500),
     );
+    const back = await admin.submit(kPage, "Undo the cancellation", {}, "Undo the cancellation");
+    check("a cancellation made by mistake can be undone, and the status goes back to what the dates say", back.text.includes("The trip is going ahead again.") && !(await col("trips").findOne({ _id: kerala._id })).cancelled && back.text.includes("Travelled") && (await lastLine(kerala._id)) === "Cancellation undone: the trip is going ahead.", back.text.slice(0, 200));
+
     const staff = new Browser("staff");
     if ((await staff.get("/")).path !== "/") await signIn(staff, STAFF, state.pw.staff);
-    // An earlier phase makes the test staff person an admin; make them staff just for this check.
-    if (!(await person(STAFF))) throw new Error("phase past needs the test staff person: run phase b before it");
-    const was = (await person(STAFF)).role;
+    const seen = await staff.submit("/", `value="${note._id}"`, {}, "Seen");
+    check("the person a trip note is for sees it on Follow-ups, with a link to the trip, and can mark it seen", !!(await col("activity").findOne({ _id: note._id })).seenAt && seen.text.includes("Marked as seen."), seen.text.slice(0, 200));
+    // An earlier phase makes the test staff person an admin; make them staff just for these checks.
+    const was = other.role;
     await col("users").updateOne({ email: STAFF }, { $set: { role: "staff" } });
     try {
       const blocked = await staff.get("/analytics");
       check("staff see no Analytics link and are turned away from it", blocked.path === "/" && !blocked.html.includes('href="/analytics"') && an.html.includes('href="/analytics"'), blocked.path);
-      const staffTrip = await staff.get(`/inquiries/${i._id}`);
-      check("staff see the trip's documents and can add one, but can't delete", staffTrip.text.includes("Balance-invoice.pdf") && staffTrip.text.includes("Add document") && !staffTrip.text.includes("Delete for good"), staffTrip.text.slice(0, 200));
+      const upload = await staff.submit(tPage, 'name="kind"', { kind: "ticket", file: pdfFile("e-ticket.pdf") }, "Add document");
+      check("staff see Trips and a trip's documents and can add one, but can't delete", blocked.html.includes('href="/trips"') && upload.text.includes("e-ticket.pdf added.") && upload.text.includes("Add a document") && !upload.text.includes("Delete for good"), upload.text.slice(0, 200));
     } finally {
       await col("users").updateOne({ email: STAFF }, { $set: { role: was } });
     }
@@ -1437,6 +1563,13 @@ const PHASES = {
         await store.remove(key);
         removed.roundFiles++;
       }
+    // Their trips' documents.
+    const testTrips = (await col("trips").find({ customerId: { $in: testCustomers } }, { projection: { _id: 1 } }).toArray()).map((q) => q._id);
+    for (const id of testTrips)
+      for (const key of await store.list(`trips/${id}/`)) {
+        await store.remove(key);
+        removed.roundFiles++;
+      }
     // The counters that limit tries on a customer's link: for the test versions, and for this computer's own address.
     const testVersions = (await col("versions").find({ customerId: { $in: testCustomers } }, { projection: { _id: 1 } }).toArray()).map((v) => v._id);
     await col("rate_limits").deleteMany({ $or: [{ _id: { $in: testVersions.map((v) => `link-answer:${v}`) } }, { _id: /^link-answer-ip:(::1|::ffff:127\.0\.0\.1|127\.0\.0\.1|unknown)$/ }] });
@@ -1444,6 +1577,7 @@ const PHASES = {
     removed.versions = (await col("versions").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.activity = (await col("activity").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.inquiries = (await col("inquiries").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
+    removed.trips = (await col("trips").deleteMany({ customerId: { $in: testCustomers } })).deletedCount;
     removed.customers = (await col("customers").deleteMany({ _id: { $in: testCustomers } })).deletedCount;
     // Tasks about the test customers, and any set for or by the test people.
     removed.tasks = (await col("tasks").deleteMany({ $or: [{ customerId: { $in: testCustomers } }, { forId: { $in: ids } }, { createdBy: { $in: ids } }] })).deletedCount;
@@ -1459,7 +1593,8 @@ const PHASES = {
     removed.packages = (await col("packages").deleteMany({ _id: { $in: testPackages } })).deletedCount;
     removed.suppliers = (await col("suppliers").deleteMany({ $or: [{ name: /\(test\)$/ }, { email: TEST_EMAIL }] })).deletedCount;
     // With no inquiries left, numbering starts again from the beginning.
-    if ((await col("inquiries").countDocuments()) === 0) await col("counters").deleteMany({ _id: { $in: ["inquiry", /^trip-\d{4}$/] } });
+    if ((await col("inquiries").countDocuments()) === 0) await col("counters").deleteOne({ _id: "inquiry" });
+    if ((await col("trips").countDocuments()) === 0) await col("counters").deleteMany({ _id: /^trip-\d{4}$/ });
     await client.db(RESTORE_DB).dropDatabase();
     if (existsSync(BACKUP_FILE)) rmSync(BACKUP_FILE);
     // Settings go back to how the seed leaves them.
@@ -1470,9 +1605,10 @@ const PHASES = {
     await col("settings").updateOne({ _id: "settings" }, markup === undefined ? { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "" } } : markup === null ? { $set: { alertEmails: [ALERT_TO] }, $unset: { updatedBy: "", markupPct: "" } } : { $set: { alertEmails: [ALERT_TO], markupPct: markup }, $unset: { updatedBy: "" } });
     console.log("removed:", JSON.stringify(removed));
     const left = {};
-    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "activity", "counters", "packages", "suppliers", "supplier_requests", "versions", "tasks"]) left[n] = await col(n).countDocuments();
+    for (const n of ["users", "tokens", "outbox", "rate_limits", "settings", "customers", "inquiries", "trips", "activity", "counters", "packages", "suppliers", "supplier_requests", "versions", "tasks"]) left[n] = await col(n).countDocuments();
     let roundFilesLeft = 0;
     for (const id of testInquiries) roundFilesLeft += (await store.list(`inquiries/${id}/`)).length;
+    for (const id of testTrips) roundFilesLeft += (await store.list(`trips/${id}/`)).length;
     let filesLeft = existsSync(".data/files/packages") ? readdirSync(".data/files/packages").filter((d) => testPackages.includes(d)).length : 0;
     for (const id of testPackages) filesLeft += (await store.list(`packages/${id}/`)).length;
     if (R2) left.filesInBucket = (await store.list("")).length;
@@ -1482,6 +1618,7 @@ const PHASES = {
       (await col("rate_limits").countDocuments({ _id: /example\.invalid/ })) +
       (await col("customers").countDocuments({ $or: [{ email: TEST_EMAIL }, { phoneKey: { $in: TEST_PHONES } }] })) +
       (await col("inquiries").countDocuments({ destinations: /\(test\)$/ })) +
+      (await col("trips").countDocuments({ $or: [{ customerId: { $in: testCustomers } }, { destinations: /test\)$/ }] })) +
       (await col("activity").countDocuments({ customerId: { $in: testCustomers } })) +
       (await col("supplier_requests").countDocuments({ customerId: { $in: testCustomers } })) +
       (await col("versions").countDocuments({ customerId: { $in: testCustomers } })) +
@@ -1492,7 +1629,7 @@ const PHASES = {
       filesLeft;
     const dbs = (await client.db("admin").command({ listDatabases: 1, nameOnly: true })).databases.map((d) => d.name);
     const s = await col("settings").findOne({ _id: "settings" });
-    check("clean-up: no test people, customers, inquiries, rounds, packages, files, suppliers, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
+    check("clean-up: no test people, customers, inquiries, trips, rounds, packages, files, suppliers, links, emails or counters left; the test restore database is gone", testLeft === 0 && !dbs.includes(RESTORE_DB) && !existsSync(BACKUP_FILE), JSON.stringify({ left, dbs }));
     check(`clean-up: problem alerts go to ${ALERT_TO} only`, s?.alertEmails?.join() === ALERT_TO && !s.updatedBy, JSON.stringify(s));
     console.log(`left in ${dbName}:`, JSON.stringify(left), "| databases:", dbs.join(", "));
     const failed = state.results.filter((r) => !r.ok);
@@ -1505,7 +1642,7 @@ const PHASES = {
 // "all" leaves out y, which needs the app started with a made-up email key.
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES).filter((p) => p !== "y") : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y team1 team2 team3 web past e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y team1 team2 team3 web trips e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;

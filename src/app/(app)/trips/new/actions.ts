@@ -7,10 +7,11 @@ import { requireUser } from "@/lib/auth";
 import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } from "@/lib/customers";
 import { inquiryCounts } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
-import { addPastTrip, PastTripInput } from "@/lib/past-trips";
+import { addTask } from "@/lib/team";
 import { readTripMoney } from "@/lib/trip-money";
+import { addDirectTrip, DirectTripInput, tripCounts } from "@/lib/trips";
 
-export interface PastFormState {
+export interface TripFormState {
   n: number;
   error?: string;
   /** Customers who already have this phone or email. */
@@ -24,12 +25,12 @@ const str = (f: FormData, k: string) => {
 };
 const FIELDS = ["customerId", "firstName", "lastName", "name", "phone", "email", "destinations", "dateFrom", "dateTo", "tripType", "adults", "children", "source", "referredBy", "supplierId", "supplierRef", "notes", "contactOn", "paidTo", ...["revenue", "cost", "commission"].flatMap((m) => [`${m}Amount`, `${m}Currency`, `${m}Rate`, `${m}RateSource`, `${m}RateDate`])];
 
-/** Adds a past customer (or picks one on file) and their trip. */
-export async function savePastTripAction(prev: PastFormState, f: FormData): Promise<PastFormState> {
+/** Adds a trip that was booked or taken outside the inquiry route, for a new customer or one on file. */
+export async function saveDirectTripAction(prev: TripFormState, f: FormData): Promise<TripFormState> {
   const user = await requireUser();
   const values = Object.fromEntries(FIELDS.map((k) => [k, str(f, k)]));
-  const back = (more: Partial<PastFormState>): PastFormState => ({ n: prev.n + 1, values, ...more });
-  const trip = PastTripInput.safeParse(values);
+  const back = (more: Partial<TripFormState>): TripFormState => ({ n: prev.n + 1, values, ...more });
+  const trip = DirectTripInput.safeParse(values);
   if (!trip.success) return back({ error: trip.error.issues[0]?.message ?? "Check the form." });
 
   let customerId = values.customerId;
@@ -46,19 +47,24 @@ export async function savePastTripAction(prev: PastFormState, f: FormData): Prom
       if (same.length && choice.startsWith("use:") && same.some((c) => c._id === choice.slice(4))) {
         customerId = choice.slice(4);
       } else if (same.length && choice !== "new") {
-        const counts = await inquiryCounts(same.map((c) => c._id));
-        return back({ dup: same.map((c) => ({ id: c._id, name: c.name, phone: c.phone, email: c.email, all: counts.get(c._id)?.all ?? 0 })) });
+        const [counts, went] = await Promise.all([inquiryCounts(same.map((c) => c._id)), tripCounts(same.map((c) => c._id))]);
+        return back({ dup: same.map((c) => ({ id: c._id, name: c.name, phone: c.phone, email: c.email, all: (counts.get(c._id)?.all ?? 0) + (went.get(c._id) ?? 0) })) });
       } else {
         customerId = await createCustomer(user, who.data);
       }
     }
-    const { booked } = await addPastTrip(user, customerId, trip.data, money, sydneyDay(new Date()));
-    goTo = `/customers/${customerId}?note=${encodeURIComponent(booked ? "Booked trip added. It moves to Travelled the day after it ends." : "Past trip added.")}`;
+    const today = sydneyDay(new Date());
+    const added = await addDirectTrip(user, customerId, trip.data, money, today);
+    if (trip.data.contactOn) {
+      await addTask(user, { text: `Get in touch about a new trip (they went to ${trip.data.destinations}).`.slice(0, 500), forId: user.uid, dueOn: trip.data.contactOn, customerId }, today);
+    }
+    goTo = `/trips/${added._id}?note=${encodeURIComponent(`Trip ${added.tripNo} added. Add its documents below.`)}`;
   } catch (e) {
     if (e instanceof CrmError) return back({ error: e.message });
     if (e instanceof z.ZodError) return back({ error: e.issues[0]?.message ?? "Check the form." });
     throw e;
   }
+  revalidatePath("/trips");
   revalidatePath("/customers");
   redirect(goTo);
 }

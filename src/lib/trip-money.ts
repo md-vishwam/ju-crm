@@ -27,12 +27,11 @@ export async function readTripMoney(get: (key: string) => string, day: string, t
   return { paidTo, revenue: out.revenue!, cost: paidTo === "supplier" ? { ...out.revenue! } : out.cost!, commission: out.commission! };
 }
 
-/** Saves a trip's money (and, when given, the supplier used), and writes it in the history. */
-export async function saveTripMoney(user: Pick<Session, "uid" | "name">, inquiryId: string, m: Omit<TripMoney, "updatedAt" | "updatedBy">, supplierId?: string | null): Promise<void> {
-  const { inquiries, suppliers, activity } = await collections();
-  const i = await inquiries.findOne({ _id: inquiryId }, { projection: { customerId: 1, stage: 1 } });
-  if (!i) throw new CrmError("Inquiry not found.");
-  if (i.stage !== "travelled" && i.stage !== "approved") throw new CrmError("Trip money is kept for trips that are booked (Approved) or have happened (Travelled).");
+/** Saves a trip's money (and, when given, the supplier used), and writes it in the trip's history. */
+export async function saveTripMoney(user: Pick<Session, "uid" | "name">, tripId: string, m: Omit<TripMoney, "updatedAt" | "updatedBy">, supplierId?: string | null): Promise<void> {
+  const { trips, suppliers, activity } = await collections();
+  const t = await trips.findOne({ _id: tripId }, { projection: { customerId: 1 } });
+  if (!t) throw new CrmError("Trip not found.");
   const now = new Date();
   const set: Record<string, unknown> = { money: { ...m, updatedAt: now, updatedBy: user.uid }, updatedAt: now, updatedBy: user.uid };
   const unset: Record<string, ""> = {};
@@ -47,6 +46,6 @@ export async function saveTripMoney(user: Pick<Session, "uid" | "name">, inquiry
       unset.supplierName = "";
     }
   }
-  await inquiries.updateOne({ _id: inquiryId }, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) });
-  await activity.insertOne({ _id: newId(), inquiryId, customerId: i.customerId, at: now, by: user.uid, byName: user.name, kind: "edited", text: moneyHistory(m) });
+  await trips.updateOne({ _id: tripId }, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) });
+  await activity.insertOne({ _id: newId(), tripId, customerId: t.customerId, at: now, by: user.uid, byName: user.name, kind: "edited", text: moneyHistory(m) });
 }

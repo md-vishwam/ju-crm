@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addNoteAction, followUpAction, inquiryNoteSeenAction, markLostAction, packagesSentAction, setStageAction } from "../actions";
+import { addInquiryTaskAction, addNoteAction, followUpAction, handOverAction, inquiryNoteSeenAction, inquiryTaskDoneAction, markLostAction, packagesSentAction, setStageAction, startTripAction } from "../actions";
 import { CustomerVersions, SupplierRequests } from "./rounds";
-import { TeamBox } from "./team";
-import { TripDocsBox } from "./trip-docs";
-import { TripMoneyBox } from "./trip-money";
-import { PersonOptions } from "@/components/team";
+import { History } from "@/components/history";
 import { InquiryLine } from "@/components/inquiry-row";
-import { PendingButton } from "@/components/pending-button";
-import { Notes, one, sydney } from "@/components/ui";
 import { PageHeader } from "@/components/page-header";
+import { PendingButton } from "@/components/pending-button";
+import { TeamBox } from "@/components/team-box";
+import { Notes, one, sydney } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { normalisePhone, whatsappLink } from "@/lib/contact";
 import { staffLink } from "@/lib/customer-link";
@@ -28,20 +26,6 @@ import { doneTasks, listTeam, openTasks } from "@/lib/team";
 import { ownerLabel, ownerOf } from "@/lib/team-rules";
 import { travellerLabel } from "@/lib/traveller-label";
 import type { InquiryStage } from "@/lib/types";
-
-const KIND_STYLE: Record<string, string> = {
-  created: "bg-sky-100 text-sky-900",
-  stage: "bg-indigo-100 text-indigo-900",
-  follow_up: "bg-amber-100 text-amber-900",
-  note: "bg-emerald-100 text-emerald-900",
-  edited: "bg-slate-200 text-slate-700",
-  packages: "bg-violet-100 text-violet-900",
-  supplier: "bg-amber-100 text-amber-900",
-  version: "bg-teal-100 text-teal-900",
-  handover: "bg-rose-100 text-rose-900",
-  task: "bg-lime-100 text-lime-900",
-};
-const KIND_LABEL: Record<string, string> = { created: "Added", stage: "Stage", follow_up: "Follow-up", note: "Note", edited: "Edit", packages: "Packages", supplier: "Supplier", version: "Version", handover: "Handover", task: "Task" };
 
 /** One package to tick, with a link to open it. */
 function PackageChoice({ id, name, about, match }: { id: string; name: string; about: string; match: boolean }) {
@@ -89,9 +73,14 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
   const phone = customer.phoneKey && customer.phone ? { key: customer.phoneKey, display: customer.phone } : customer.phone ? normalisePhone(customer.phone) : null;
   const wa = phone ? whatsappLink(phone) : null;
   const bucket = followUpBucket(i.followUpOn, today);
-  // The stage offered first is the next one along; a closed inquiry reopens at New.
-  const order: InquiryStage[] = STAGES.filter((s) => s !== "lost");
-  const nextStage = open ? (order[order.indexOf(i.stage) + 1] ?? "approved") : "new";
+  const won = i.stage === "won";
+  // The stage offered first is the next one along; a lost inquiry reopens at New. Won is not in the list: starting the trip does that.
+  const order: InquiryStage[] = STAGES.filter((s) => s !== "lost" && s !== "won");
+  const nextStage = open ? (order[order.indexOf(i.stage) + 1] ?? order[order.indexOf(i.stage) - 1]) : "new";
+  // The supplier offered when the trip starts: the one whose answer the accepted quote was made from, or the only one asked.
+  const accepted = rounds.versions.filter((v) => v.kind === "quote" && v.status === "accepted").sort((a, b) => b.no - a.no)[0];
+  const asked = [...new Set(rounds.requests.filter((r) => r.status !== "cancelled").map((r) => r.supplierId))];
+  const likelySupplier = rounds.requests.find((r) => r._id === accepted?.fromRequestId)?.supplierId ?? (asked.length === 1 ? asked[0] : "");
 
   const facts: [string, string][] = [
     ["Dates", `${datesText(i)}${n !== undefined ? ` (${n} night${n === 1 ? "" : "s"})` : ""}`],
@@ -101,7 +90,6 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
     ["Flights needed", FLIGHTS[i.flights]],
     ["Kind of trip", TRIP_TYPE[i.tripType]],
     ["What they want", KIND[i.kind]],
-    ...(i.supplierName ? ([["Supplier used", i.supplierName]] as [string, string][]) : []),
     ["Came in by", `${SOURCE[i.source]}${i.referredBy ? ` (${i.referredBy})` : ""}`],
   ];
 
@@ -113,20 +101,29 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
         badge={<span className={`pill ${stage.className}`}>{stage.label}</span>}
         about={
           <>
-            {i.tripNo ? `${i.tripNo} · ` : ""}
-            {i.inquiryNo}
-            {i.supplierRef ? ` · supplier ref ${i.supplierRef}` : ""} · added {sydney(i.createdAt)} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(i, team)}
+            {i.inquiryNo} · added {sydney(i.createdAt)} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(i, team)}
             {open && ` · ${waiting === "us" ? "your move" : waiting === "supplier" ? "waiting on supplier" : "waiting on customer"} ${days === 0 ? "since today" : `for ${daysText(days)}`}`}
           </>
         }
         actions={
-          <Link href={`/inquiries/${i._id}/edit`} className="btn-line">
-            Edit
-          </Link>
+          won ? undefined : (
+            <Link href={`/inquiries/${i._id}/edit`} className="btn-line">
+              Edit
+            </Link>
+          )
         }
       />
 
       <Notes note={one(sp.note)} error={one(sp.error)} />
+
+      {won && i.tripId && (
+        <p className="rounded-xl border border-lime-300 bg-lime-50 px-4 py-3 text-sm text-lime-950">
+          Won. This inquiry became trip {i.tripNo}, and is kept as it was. Money, documents and bookings are on the trip.{" "}
+          <Link href={`/trips/${i.tripId}`} className="font-semibold underline">
+            Open trip {i.tripNo}
+          </Link>
+        </p>
+      )}
 
       {/* On a phone the order is: the trip, then the follow-up and stage, then the history. */}
       <div className="grid gap-5 lg:grid-cols-3">
@@ -236,63 +233,54 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
           <SupplierRequests inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} requests={rounds.requests} suppliers={suppliers} />
           <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} title={i.destinations} links={links} customerEmail={customer.email} emailOn={emailEnabled()} />
 
-          <section id="history" className="order-3 min-w-0 scroll-mt-4 rounded-2xl border border-line bg-card p-5 lg:order-none">
-            <h2 className="font-display text-xl text-navy">History</h2>
-            <form action={addNoteAction} className="mt-3 flex flex-col gap-2">
-              <input type="hidden" name="id" value={i._id} />
-              <textarea className="field min-h-20" name="text" required minLength={2} maxLength={2000} placeholder="Called, left a message. Wants to add Munnar." aria-label="Note" />
-              <div className="flex flex-wrap items-center gap-3">
-                <PendingButton pendingLabel="Adding…" className="btn-line">
-                  Add note
-                </PendingButton>
-                {team.length > 1 && (
-                  <label className="flex items-center gap-2 text-xs text-muted">
-                    For
-                    <select className="field py-1 text-sm" name="forId" defaultValue="" aria-label="Who the note is for">
-                      <option value="">Everyone</option>
-                      <PersonOptions team={team.filter((m) => m._id !== user.uid)} me={user.uid} />
-                    </select>
-                  </label>
-                )}
-              </div>
-            </form>
-            <ol className="mt-4 flex flex-col gap-3">
-              {history.map((h) => (
-                <li key={h._id} className="flex gap-3 text-sm">
-                  <span className={`pill h-fit ${KIND_STYLE[h.kind]}`}>{KIND_LABEL[h.kind]}</span>
-                  <span className="flex-1">
-                    <span className="whitespace-pre-wrap">{h.text}</span>
-                    <span className="block text-xs text-muted">
-                      {sydney(h.at)} · {h.byName}
-                      {h.forId && (
-                        <>
-                          {" · "}
-                          <span className={h.forId === user.uid && !h.seenAt ? "font-semibold text-navy" : ""}>
-                            {`For ${h.forId === user.uid ? "you" : h.forName}${h.seenAt ? `, seen ${sydney(h.seenAt)}` : ", not seen yet"}`}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                    {h.forId === user.uid && !h.seenAt && (
-                      <form action={inquiryNoteSeenAction} className="mt-1">
-                        <input type="hidden" name="id" value={i._id} />
-                        <input type="hidden" name="noteId" value={h._id} />
-                        <PendingButton pendingLabel="…" className="btn-line px-2 py-1 text-xs">
-                          Seen
-                        </PendingButton>
-                      </form>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
+          <History id={i._id} history={history} team={team} me={user.uid} actions={{ addNote: addNoteAction, noteSeen: inquiryNoteSeenAction }} placeholder="Called, left a message. Wants to add Munnar." />
         </div>
 
         <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-none">
-          {(i.stage === "travelled" || i.stage === "approved") && <TripMoneyBox i={i} suppliers={suppliers} today={today} />}
-          <TripDocsBox i={i} isAdmin={user.role === "admin"} filesOn={filesEnabled()} />
-          <TeamBox i={i} team={team} me={user.uid} open={open} today={today} tasks={tasks} done={done} />
+          {open && (
+            <section id="won" className="scroll-mt-4 rounded-2xl border border-line bg-card p-5">
+              <h2 className="font-display text-xl text-navy">Won?</h2>
+              <p className="mt-1 text-sm text-muted">
+                {i.stage === "quote_accepted" ? "The customer has accepted the quote. " : ""}
+                When the customer goes ahead and the invoice is raised, start the trip. This inquiry closes as Won, and the money, documents and bookings are kept on the trip from then on.
+              </p>
+              <details className="mt-3" open={i.stage === "quote_accepted"}>
+                <summary className="cursor-pointer text-sm text-navy underline">Won: start the trip</summary>
+                <form action={startTripAction} className="mt-3 flex flex-col gap-3">
+                  <input type="hidden" name="id" value={i._id} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
+                      Leaves on
+                      <input className="field" type="date" name="dateFrom" required defaultValue={i.dateFrom} />
+                    </label>
+                    <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">
+                      Back on
+                      <input className="field" type="date" name="dateTo" required defaultValue={i.dateTo} />
+                    </label>
+                  </div>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Supplier (optional)
+                    <select className="field" name="supplierId" defaultValue={suppliers.some((s) => s._id === likelySupplier) ? likelySupplier : ""}>
+                      <option value="">None or not on the list</option>
+                      {suppliers.map((s) => (
+                        <option key={s._id} value={s._id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Supplier&apos;s reference (optional)
+                    <input className="field" name="supplierRef" maxLength={60} placeholder="Their booking number" />
+                  </label>
+                  <div>
+                    <PendingButton pendingLabel="Starting the trip…">Won: start the trip</PendingButton>
+                  </div>
+                </form>
+              </details>
+            </section>
+          )}
+          <TeamBox i={i} team={team} me={user.uid} open={open} today={today} tasks={tasks} done={done} actions={{ handOver: handOverAction, addTask: addInquiryTaskAction, taskDone: inquiryTaskDoneAction }} />
           <section className="rounded-2xl border border-line bg-card p-5">
             <h2 className="font-display text-xl text-navy">Next follow-up</h2>
             {open ? (
@@ -321,7 +309,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
                 </form>
               </>
             ) : (
-              <p className="mt-1 text-sm text-muted">This inquiry is closed, so there is nothing to follow up.</p>
+              <p className="mt-1 text-sm text-muted">This inquiry is closed, so there is nothing to follow up.{won ? " Anything still to do is a task on the trip." : ""}</p>
             )}
           </section>
 
@@ -331,25 +319,27 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
               {stage.hint}
               {i.stage === "lost" && i.lost && ` ${LOST[i.lost.reason]}.${i.lost.note ? ` ${i.lost.note}` : ""}`}
             </p>
-            <form action={setStageAction} className="mt-3 flex flex-wrap items-end gap-2">
-              <input type="hidden" name="id" value={i._id} />
-              <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-muted">
-                {open ? "Move to" : "Reopen at"}
-                <select className="field" name="stage" defaultValue={nextStage}>
-                  {order
-                    .filter((s) => s !== i.stage)
-                    .map((s) => (
-                    <option key={s} value={s}>
-                      {STAGE[s].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <PendingButton pendingLabel="Moving…" className="btn-line">
-                {open ? "Move" : "Reopen"}
-              </PendingButton>
-            </form>
-            {i.stage !== "lost" && (
+            {!won && (
+              <form action={setStageAction} className="mt-3 flex flex-wrap items-end gap-2">
+                <input type="hidden" name="id" value={i._id} />
+                <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-muted">
+                  {open ? "Move to" : "Reopen at"}
+                  <select className="field" name="stage" defaultValue={nextStage}>
+                    {order
+                      .filter((s) => s !== i.stage)
+                      .map((s) => (
+                      <option key={s} value={s}>
+                        {STAGE[s].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <PendingButton pendingLabel="Moving…" className="btn-line">
+                  {open ? "Move" : "Reopen"}
+                </PendingButton>
+              </form>
+            )}
+            {open && (
               <form action={markLostAction} className="mt-5 flex flex-col gap-2 border-t border-line pt-4">
                 <input type="hidden" name="id" value={i._id} />
                 <label className="flex flex-col gap-1 text-xs text-muted">

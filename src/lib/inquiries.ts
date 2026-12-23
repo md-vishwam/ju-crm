@@ -3,8 +3,7 @@ import type { Filter } from "mongodb";
 import { z } from "zod";
 import { CrmError, customerSearch, newId } from "./customers";
 import { collections } from "./db";
-import { giveTripNo } from "./trip-no";
-import { changedFields, daysBetween, formatDay, isDay, isOpen, LOST, OPEN_STAGES, SOURCE, STAGE, STAGES } from "./inquiry-rules";
+import { changedFields, daysBetween, FIRST_OPEN, formatDay, isDay, isOpen, LOST, OPEN_STAGES, SOURCE, STAGE, STAGES, WORKING_STAGES } from "./inquiry-rules";
 import { waitingOn } from "./round-rules";
 import type { Session } from "./session";
 import type { ActivityDoc, CustomerDoc, InquiryDoc, InquiryStage, LostReason } from "./types";
@@ -113,11 +112,24 @@ export async function createInquiry(user: Actor, customerId: string, input: Inqu
   return doc._id;
 }
 
+/**
+ * A New inquiry turns Open at the first thing done on it. Sending packages and asking a supplier
+ * move it to their own stage; anything else (a follow-up logged, a note) moves it to In discussion.
+ */
+export async function startWork(user: Actor, i: Pick<InquiryDoc, "_id" | "customerId" | "stage">, now = new Date()): Promise<void> {
+  if (i.stage !== "new") return;
+  const { inquiries } = await collections();
+  const moved = await inquiries.updateOne({ _id: i._id, stage: "new" }, { $set: { stage: FIRST_OPEN, stageSince: now } });
+  // A millisecond later, so the history reads in order: what was done, then the stage it caused.
+  if (moved.modifiedCount) await log(user, i, "stage", `Stage: ${STAGE.new.label} → ${STAGE[FIRST_OPEN].label}.`, new Date(now.getTime() + 1));
+}
+
 /** Replaces the trip details with what the form says now: a blank field clears what was there. */
 export async function updateInquiry(user: Session, id: string, input: InquiryInput): Promise<void> {
   const { inquiries, customers } = await collections();
   const before = await inquiries.findOne({ _id: id });
   if (!before) throw new CrmError("Inquiry not found.");
+  if (before.stage === "won") throw new CrmError("This inquiry is won and can't be changed. Change the trip instead.");
   const customer = await customers.findOne({ _id: before.customerId }, { projection: { travellers: 1 } });
   const details = detailsOf(input, customer ?? { travellers: [] });
   const set: Record<string, unknown> = { updatedAt: new Date(), updatedBy: user.uid };
@@ -131,11 +143,15 @@ export async function updateInquiry(user: Session, id: string, input: InquiryInp
   if (changed.length) await log(user, before, "edited", `Details changed: ${changed.join(", ")}.`);
 }
 
-/** Moves an inquiry to any stage. Lost needs a reason; leaving Lost forgets it. */
-export async function setStage(user: Session, id: string, stage: InquiryStage, lost?: { reason: LostReason; note?: string }): Promise<void> {
+/**
+ * Moves an inquiry to another stage. Lost needs a reason; leaving Lost forgets it. Won is not set
+ * here: starting the trip does that (see startTrip), and a won inquiry stays won.
+ */
+export async function setStage(user: Session, id: string, stage: Exclude<InquiryStage, "won">, lost?: { reason: LostReason; note?: string }): Promise<void> {
   const { inquiries } = await collections();
   const before = await inquiries.findOne({ _id: id });
   if (!before) throw new CrmError("Inquiry not found.");
+  if (before.stage === "won") throw new CrmError("This inquiry is won and has its trip, so its stage can't change.");
   if (before.stage === stage) throw new CrmError(`It is already at "${STAGE[stage].label}".`);
   if (stage === "lost" && !lost) throw new CrmError("Choose why it was lost.");
   const now = new Date();
@@ -153,7 +169,6 @@ export async function setStage(user: Session, id: string, stage: InquiryStage, l
         ? `Reopened: ${STAGE[before.stage].label} → ${STAGE[stage].label}.`
         : `Stage: ${STAGE[before.stage].label} → ${STAGE[stage].label}.`;
   await log(user, before, "stage", text, now);
-  await giveTripNo(id, now);
 }
 
 export async function setFollowUp(user: Session, id: string, input: FollowUpInput, today: string): Promise<void> {
@@ -172,6 +187,8 @@ export async function setFollowUp(user: Session, id: string, input: FollowUpInpu
       : { $set: { updatedAt: now, updatedBy: user.uid }, $unset: { followUpOn: "", followUpNote: "" } },
   );
   await log(user, before, "follow_up", followUpLine(input.on, input.note), now);
+  // Logging a follow-up is work on it: a New inquiry becomes Open.
+  if (input.on) await startWork(user, { _id: id, customerId: before.customerId, stage: before.stage }, now);
 }
 
 /**
@@ -190,14 +207,14 @@ export async function recordPackagesSent(user: Session, id: string, packageIds: 
   const now = new Date();
   // In the order they were ticked.
   const sent = ids.map((pid) => ({ packageId: pid, name: found.find((f) => f._id === pid)!.name, at: now, by: user.uid }));
-  const moves = before.stage === "new";
+  const moves = before.stage === "new" || before.stage === FIRST_OPEN;
   await inquiries.updateOne(
     { _id: id },
     { $push: { packagesSent: { $each: sent } }, $set: { updatedAt: now, updatedBy: user.uid, ...(moves ? { stage: "packages_sent" as const, stageSince: now } : {}) } },
   );
   const names = sent.map((s) => s.name);
   await log(user, { _id: id, customerId: before.customerId }, "packages", `Packages sent: ${names.join(", ")}.`, now);
-  if (moves) await log(user, { _id: id, customerId: before.customerId }, "stage", `Stage: ${STAGE.new.label} → ${STAGE.packages_sent.label}.`, new Date(now.getTime() + 1));
+  if (moves) await log(user, { _id: id, customerId: before.customerId }, "stage", `Stage: ${STAGE[before.stage].label} → ${STAGE.packages_sent.label}.`, new Date(now.getTime() + 1));
   return names;
 }
 
@@ -225,13 +242,16 @@ async function withCustomers(docs: InquiryDoc[]): Promise<InquiryRow[]> {
   return docs.map((doc) => ({ doc, customer: byId.get(doc.customerId) }));
 }
 
+/** New: nothing done yet. Open: being worked on, each with its own status. Won: became a trip. */
 export const TABS = [
-  { key: "open", label: "Open", stages: OPEN_STAGES },
-  { key: "approved", label: "Approved", stages: ["approved"] as InquiryStage[] },
-  { key: "travelled", label: "Travelled", stages: ["travelled"] as InquiryStage[] },
+  { key: "new", label: "New", stages: ["new"] as InquiryStage[] },
+  { key: "open", label: "Open", stages: WORKING_STAGES },
+  { key: "won", label: "Won", stages: ["won"] as InquiryStage[] },
   { key: "lost", label: "Lost", stages: ["lost"] as InquiryStage[] },
   { key: "all", label: "All", stages: STAGES },
 ] as const;
+/** The tab the Inquiries page opens on. */
+export const DEFAULT_TAB = "open";
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -244,7 +264,7 @@ export async function listInquiries(opts: { q?: string; stage?: InquiryStage; li
     const who = await customers.find(customerSearch(q), { projection: { _id: 1 } }).limit(200).toArray();
     filter = {
       ...filter,
-      $or: [{ inquiryNo: { $regex: escapeRegex(q), $options: "i" } }, { tripNo: { $regex: escapeRegex(q), $options: "i" } }, { supplierRef: { $regex: escapeRegex(q), $options: "i" } }, { destinations: { $regex: escapeRegex(q), $options: "i" } }, { customerId: { $in: who.map((c) => c._id) } }],
+      $or: [{ inquiryNo: { $regex: escapeRegex(q), $options: "i" } }, { tripNo: { $regex: escapeRegex(q), $options: "i" } }, { destinations: { $regex: escapeRegex(q), $options: "i" } }, { customerId: { $in: who.map((c) => c._id) } }],
     };
   }
   return withCustomers(await inquiries.find(filter).sort({ updatedAt: -1 }).limit(opts.limit ?? 300).toArray());

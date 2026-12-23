@@ -117,21 +117,30 @@ export interface CustomerRow {
   doc: CustomerDoc;
   inquiries: number;
   open: number;
-  lastInquiryAt?: Date;
+  trips: number;
+  /** The latest of their inquiries and trips. */
+  lastAt?: Date;
 }
 
 export async function listCustomers(q = "", limit = 200): Promise<CustomerRow[]> {
-  const { customers, inquiries } = await collections();
+  const { customers, inquiries, trips } = await collections();
   const docs = await customers.find(customerSearch(q)).sort({ updatedAt: -1 }).limit(limit).toArray();
   if (!docs.length) return [];
-  const theirs = await inquiries.find({ customerId: { $in: docs.map((d) => d._id) } }, { projection: { customerId: 1, stage: 1, createdAt: 1 } }).toArray();
+  const of = { customerId: { $in: docs.map((d) => d._id) } };
+  const [theirs, theirTrips] = await Promise.all([
+    inquiries.find(of, { projection: { customerId: 1, stage: 1, createdAt: 1 } }).toArray(),
+    trips.find(of, { projection: { customerId: 1, createdAt: 1 } }).toArray(),
+  ]);
   return docs.map((doc) => {
     const mine = theirs.filter((i) => i.customerId === doc._id);
+    const went = theirTrips.filter((t) => t.customerId === doc._id);
+    const times = [...mine, ...went].map((x) => x.createdAt.getTime());
     return {
       doc,
       inquiries: mine.length,
       open: mine.filter((i) => isOpen(i.stage)).length,
-      lastInquiryAt: mine.length ? new Date(Math.max(...mine.map((i) => i.createdAt.getTime()))) : undefined,
+      trips: went.length,
+      lastAt: times.length ? new Date(Math.max(...times)) : undefined,
     };
   });
 }

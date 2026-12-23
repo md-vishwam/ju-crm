@@ -10,7 +10,8 @@ describe("waitingOn", () => {
     expect(waitingOn({ stage: "itinerary_agreed" })).toBe("us");
     expect(waitingOn({ stage: "quote_requested" })).toBe("supplier");
     expect(waitingOn({ stage: "quote_sent" })).toBe("customer");
-    expect(waitingOn({ stage: "approved" })).toBeNull();
+    expect(waitingOn({ stage: "quote_accepted" })).toBe("us");
+    expect(waitingOn({ stage: "won" })).toBeNull();
     expect(waitingOn({ stage: "lost" })).toBeNull();
   });
   it("is our move once every supplier asked has answered", () => {
@@ -44,7 +45,8 @@ describe("where each step moves the inquiry", () => {
   });
   it("the customer saying yes", () => {
     expect(stageOnAccepted("itinerary")).toBe("itinerary_agreed");
-    expect(stageOnAccepted("quote")).toBe("approved");
+    // An accepted quote does not make a trip: the inquiry stays open until the trip is started.
+    expect(stageOnAccepted("quote")).toBe("quote_accepted");
   });
   it("offers a price and a quote once the itinerary is agreed", () => {
     expect(usualPurpose("new")).toBe("itinerary");

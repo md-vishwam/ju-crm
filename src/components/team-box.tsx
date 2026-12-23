@@ -1,13 +1,19 @@
-import { addInquiryTaskAction, handOverAction, inquiryTaskDoneAction } from "../actions";
 import { PendingButton } from "@/components/pending-button";
+import { PersonOptions, TaskLine } from "@/components/team";
 import { sydney } from "@/components/ui";
 import type { TaskRow } from "@/lib/team";
 import { type Member, ownerLabel, ownerOf } from "@/lib/team-rules";
-import { PersonOptions, TaskLine } from "@/components/team";
-import type { InquiryDoc } from "@/lib/types";
 
-/** Who looks after this inquiry, handing it over, and its tasks. */
-export function TeamBox({ i, team, me, open, today, tasks, done }: { i: InquiryDoc; team: Member[]; me: string; open: boolean; today: string; tasks: TaskRow[]; done: TaskRow[] }) {
+type Action = (f: FormData) => Promise<void>;
+
+/**
+ * Who looks after an inquiry or a trip, handing it over, and its tasks. `i` is the inquiry or the
+ * trip; `actions` are its own form actions. `open` is false once it is closed: the lists stay, the
+ * forms go.
+ */
+export function TeamBox({ i, team, me, open, today, tasks, done, actions }: {
+  i: { _id: string; ownerId?: string }; team: Member[]; me: string; open: boolean; today: string; tasks: TaskRow[]; done: TaskRow[]; actions: { handOver: Action; addTask: Action; taskDone: Action };
+}) {
   const owner = ownerOf(i, team);
   const others = team.filter((m) => m._id !== owner?._id);
   return (
@@ -19,7 +25,7 @@ export function TeamBox({ i, team, me, open, today, tasks, done }: { i: InquiryD
       {open && others.length > 0 && (
         <details className="mt-2">
           <summary className="cursor-pointer text-sm text-navy underline">{owner ? "Hand over" : "Give it to someone"}</summary>
-          <form action={handOverAction} className="mt-3 flex flex-col gap-3">
+          <form action={actions.handOver} className="mt-3 flex flex-col gap-3">
             <input type="hidden" name="id" value={i._id} />
             <label className="flex flex-col gap-1 text-xs text-muted">
               To
@@ -47,7 +53,7 @@ export function TeamBox({ i, team, me, open, today, tasks, done }: { i: InquiryD
       {tasks.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-2">
           {tasks.map((r) => (
-            <TaskLine key={r.task._id} row={r} today={today} me={me} action={inquiryTaskDoneAction} hidden={{ id: i._id }} />
+            <TaskLine key={r.task._id} row={r} today={today} me={me} action={actions.taskDone} hidden={{ id: i._id }} />
           ))}
         </ul>
       ) : (
@@ -56,7 +62,7 @@ export function TeamBox({ i, team, me, open, today, tasks, done }: { i: InquiryD
       {open && (
         <details className="mt-3">
           <summary className="cursor-pointer text-sm text-navy underline">Add a task</summary>
-          <form action={addInquiryTaskAction} className="mt-3 flex flex-col gap-3">
+          <form action={actions.addTask} className="mt-3 flex flex-col gap-3">
             <input type="hidden" name="id" value={i._id} />
             <label className="flex flex-col gap-1 text-xs text-muted">
               What to do

@@ -58,12 +58,12 @@ function Table({ title, about, first, rows }: { title: string; about?: string; f
   );
 }
 
-/** Revenue, supplier cost, commission and profit from trips that have happened. Admins only. */
+/** Revenue, supplier cost, commission and profit from trips. Admins only. */
 export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser("admin");
   const sp = await searchParams;
   const today = sydneyDay(new Date());
-  const [trips, missing] = await Promise.all([tripFigures(), tripsWithoutMoney()]);
+  const [trips, missing] = await Promise.all([tripFigures(today), tripsWithoutMoney()]);
   const years = [...new Set([fyOf(today), ...trips.map((t) => fyOf(t.day))])].sort((a, b) => b - a);
   const asked = one(sp.fy);
   const fy = asked === "all" ? null : asked && /^\d{4}$/.test(asked) && years.includes(Number(asked)) ? Number(asked) : fyOf(today);
@@ -76,7 +76,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Analytics"
-        about={`Revenue, supplier cost and profit from trips that have happened or are booked, in AUD. ${range ? `${fyLabel(fy!)}: ${formatDay(range.from)} to ${formatDay(range.to)}.` : "All time."} Each trip counts in the month it ended.`}
+        about={`Revenue, supplier cost and profit from trips, in AUD. ${range ? `${fyLabel(fy!)}: ${formatDay(range.from)} to ${formatDay(range.to)}.` : "All time."} Each trip counts in the month it ended.`}
       />
 
       <nav className="flex flex-wrap gap-2 text-sm" aria-label="Period">
@@ -90,18 +90,19 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         })}
       </nav>
 
-      {s.booked > 0 && (
+      {(s.booked > 0 || s.cancelled > 0) && (
         <p className="text-sm text-muted">
-          Includes {s.booked === 1 ? "1 booked trip that hasn't" : `${s.booked} booked trips that haven't`} ended yet.
+          {s.booked > 0 && `Includes ${s.booked === 1 ? "1 trip that hasn't" : `${s.booked} trips that haven't`} ended yet. `}
+          {s.cancelled > 0 && `Includes ${s.cancelled === 1 ? "1 cancelled trip" : `${s.cancelled} cancelled trips`}, with the money left on ${s.cancelled === 1 ? "it" : "them"}.`}
         </p>
       )}
       {(missing > 0 || s.unknownRevenue > 0) && (
         <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           {missing > 0 && (
             <>
-              {missing === 1 ? "1 trip that has happened has" : `${missing} trips that have happened have`} no money recorded, so {missing === 1 ? "it is" : "they are"} not counted.{" "}
-              <Link href="/inquiries?tab=travelled" className="underline">
-                See Travelled trips
+              {missing === 1 ? "1 trip has" : `${missing} trips have`} no money recorded, so {missing === 1 ? "it is" : "they are"} not counted.{" "}
+              <Link href="/trips?tab=all&money=none" className="underline">
+                See {missing === 1 ? "it" : "them"}
               </Link>
               .{" "}
             </>
@@ -112,7 +113,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
       {s.totals.trips === 0 ? (
         <p className="rounded-2xl border border-line bg-card p-6 text-sm text-muted">
-          No trips with money recorded {fy !== null ? `in ${fyLabel(fy)}` : "yet"}. Money is added on a past customer, or in the Trip money part of any Travelled trip.
+          No trips with money recorded {fy !== null ? `in ${fyLabel(fy)}` : "yet"}. Money is added in the Trip money part of each trip.
         </p>
       ) : (
         <>

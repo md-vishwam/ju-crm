@@ -70,8 +70,9 @@ export async function saveTravellerAction(f: FormData) {
 export async function handOverCustomerAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (customerId) => {
-    const { name, moved } = await handOverCustomer(user, customerId, HandoverInput.parse({ to: str(f, "to"), note: str(f, "note") }));
-    const what = moved === 1 ? "Their open inquiry is" : `Their ${moved} open inquiries are`;
+    const { name, inquiries, trips } = await handOverCustomer(user, customerId, HandoverInput.parse({ to: str(f, "to"), note: str(f, "note") }));
+    const parts = [inquiries ? (inquiries === 1 ? "open inquiry" : `${inquiries} open inquiries`) : "", trips ? (trips === 1 ? "unfinished trip" : `${trips} unfinished trips`) : ""].filter(Boolean);
+    const what = `Their ${parts.join(" and ")} ${inquiries + trips === 1 ? "is" : "are"}`;
     return name === user.name ? `${what} yours now.` : `${what} with ${name} now.`;
   });
 }

@@ -44,10 +44,10 @@ export const stageOnRequest = (purpose: SupplierRequestDoc["purpose"]): InquiryS
 /** ...when a version goes to the customer. */
 export const stageOnSent = (kind: VersionDoc["kind"]): InquiryStage => (kind === "quote" ? "quote_sent" : "with_customer");
 /** ...when the customer says yes to it. */
-export const stageOnAccepted = (kind: VersionDoc["kind"]): InquiryStage => (kind === "quote" ? "approved" : "itinerary_agreed");
+export const stageOnAccepted = (kind: VersionDoc["kind"]): InquiryStage => (kind === "quote" ? "quote_accepted" : "itinerary_agreed");
 
 /** Once the itinerary is agreed, the next thing asked of a supplier is a price, and the next version is a quote. */
-const PRICING: InquiryStage[] = ["itinerary_agreed", "quote_requested", "quote_sent"];
+const PRICING: InquiryStage[] = ["itinerary_agreed", "quote_requested", "quote_sent", "quote_accepted"];
 export const usualPurpose = (stage: InquiryStage): SupplierRequestDoc["purpose"] => (PRICING.includes(stage) ? "price" : "itinerary");
 export const usualKind = (stage: InquiryStage): VersionDoc["kind"] => (PRICING.includes(stage) ? "quote" : "itinerary");
 

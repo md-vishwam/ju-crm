@@ -33,10 +33,10 @@ export function TaskLine({ row, today, me, action, hidden, showFor = true, showW
       </form>
       <span className="min-w-0 flex-1">
         <span className="whitespace-pre-wrap">{t.text}</span>
-        {showWhat && (row.inquiry || row.customer) && (
-          <a href={row.inquiry ? `/inquiries/${row.inquiry._id}` : `/customers/${row.customer!._id}`} className="block text-xs text-navy underline">
-            {row.inquiry ? `${row.inquiry.destinations} · ${row.inquiry.inquiryNo}` : ""}
-            {row.inquiry && row.customer ? " · " : ""}
+        {showWhat && (row.trip || row.inquiry || row.customer) && (
+          <a href={row.trip ? `/trips/${row.trip._id}` : row.inquiry ? `/inquiries/${row.inquiry._id}` : `/customers/${row.customer!._id}`} className="block text-xs text-navy underline">
+            {row.trip ? `${row.trip.destinations} · ${row.trip.tripNo}` : row.inquiry ? `${row.inquiry.destinations} · ${row.inquiry.inquiryNo}` : ""}
+            {(row.trip || row.inquiry) && row.customer ? " · " : ""}
             {row.customer?.name}
           </a>
         )}

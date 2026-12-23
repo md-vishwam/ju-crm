@@ -44,7 +44,7 @@ function FileField({ label, enabled }: { label: string; enabled: boolean }) {
 
 interface Common {
   inquiryId: string;
-  /** False once the inquiry is approved or lost: the lists stay, the forms go. */
+  /** False once the inquiry is won or lost: the lists stay, the forms go. */
   open: boolean;
   stage: InquiryStage;
   today: string;
