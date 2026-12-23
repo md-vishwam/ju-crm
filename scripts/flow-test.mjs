@@ -555,7 +555,7 @@ const PHASES = {
     const list = await admin.get("/inquiries?tab=new");
     check("Inquiries lists the new ones under New, newest change first", list.text.includes("Kerala and Goa (test)") && list.text.indexOf("Singapore (test)") < list.text.indexOf("Kerala and Goa (test)"), list.text.slice(0, 300));
     const tabs = await admin.get("/inquiries");
-    const tabNames = [...tabs.html.matchAll(/<a[^>]*href="\/inquiries\?tab=([a-z_]+)"[^>]*>([^<(]+)\(/g)].map((m) => `${m[1]}:${m[2].trim()}`);
+    const tabNames = [...tabs.html.matchAll(/<a[^>]*href="\/inquiries\?tab=([a-z_]+)"[^>]*>([^<(]+)</g)].map((m) => `${m[1]}:${m[2].trim()}`);
     check("Inquiries has the tabs New, Open, Won, Lost and All, opens on Open, and has no Approved or Travelled", tabNames.join() === "new:New,open:Open,won:Won,lost:Lost,all:All" && /aria-label="Which inquiries"/.test(tabs.html) && !tabs.text.includes("Kerala and Goa (test)") && !tabs.text.includes("Approved") && !tabs.text.includes("Travelled"), `${tabNames.join()} | ${tabs.text.slice(0, 200)}`);
     const byPhone = await admin.get("/inquiries?q=0491+570+006");
     const byPlace = await admin.get("/inquiries?q=kerala");
@@ -1266,7 +1266,7 @@ const PHASES = {
     const list = await admin.get("/customers");
     check("Customers offers to add a past or booked trip, and no Add an inquiry button", list.text.includes("+ Add a past or booked trip") && list.html.includes('href="/trips/new"') && !list.html.includes(`href="/inquiries/new"`), list.text.slice(0, 200));
     const tripsPage = await admin.get("/trips");
-    const tabNames = [...tripsPage.html.matchAll(/<a[^>]*href="\/trips\?tab=([a-z_]+)"[^>]*>([^<(]+)\(/g)].map((m) => `${m[1]}:${m[2].trim()}`);
+    const tabNames = [...tripsPage.html.matchAll(/<a[^>]*href="\/trips\?tab=([a-z_]+)"[^>]*>([^<(]+)</g)].map((m) => `${m[1]}:${m[2].trim()}`);
     check("Trips is in the header with the tabs In progress, In transit, Travelled, Cancelled and All, and its own add button", tripsPage.html.includes('href="/trips"') && tabNames.join() === "in_progress:In progress,in_transit:In transit,travelled:Travelled,cancelled:Cancelled,all:All" && tripsPage.text.includes("+ Add a past or booked trip"), `${tabNames.join()} | ${tripsPage.text.slice(0, 200)}`);
     const form = await admin.get("/trips/new");
     check("the trip form asks for first and last name, and for revenue, supplier cost and commission with their currencies", ["firstName", "lastName", "revenueAmount", "revenueCurrency", "costAmount", "costCurrency", "commissionAmount", "commissionCurrency"].every((n) => form.html.includes(`name="${n}"`)) && form.text.includes("Total amount paid for the trip (revenue)"), form.text.slice(0, 200));
