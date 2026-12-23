@@ -141,6 +141,12 @@ export type LostReason = "price" | "booked_elsewhere" | "no_reply" | "changed_pl
 export interface InquiryDoc {
   _id: string;
   inquiryNo: string; // INQ-1001
+  /** Given once it is booked or has happened (Approved or Travelled): JU-2026-001, by the year it was booked. */
+  tripNo?: string;
+  /** The supplier's own booking reference, typed in. */
+  supplierRef?: string;
+  /** Quotes, invoices, tickets and the like for this trip. Never passports. */
+  documents?: TripDocument[];
   customerId: string;
   source: InquirySource;
   /** Who sent them, for a referral. */
@@ -238,6 +244,16 @@ export interface TaskDoc {
 // ---------------------------------------------------------------- packages and suppliers
 
 /** A file kept in private storage. */
+export type TripDocumentKind = "quote" | "invoice" | "receipt" | "ticket" | "itinerary" | "other";
+
+export interface TripDocument {
+  id: string;
+  kind: TripDocumentKind;
+  note?: string;
+  file: StoredFile;
+  byName: string;
+}
+
 export interface StoredFile {
   /** Where it is in storage. Never shown; downloads go through a signed-in page. */
   key: string;

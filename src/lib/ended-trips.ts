@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { collections } from "./db";
 import { formatDay } from "./inquiry-rules";
+import { giveTripNo } from "./trip-no";
 
 // No "server-only" here: the db:move-ended script runs this too.
 
@@ -17,6 +18,7 @@ export async function moveEndedTrips(today: string): Promise<number> {
     const r = await inquiries.updateOne({ _id: i._id, stage: "approved" }, { $set: { stage: "travelled", stageSince: now, updatedAt: now } });
     if (!r.modifiedCount) continue;
     moved += 1;
+    await giveTripNo(i._id, now);
     await activity.insertOne({ _id: randomBytes(12).toString("hex"), inquiryId: i._id, customerId: i.customerId, at: now, by: "system", byName: "JU Customers", kind: "stage", text: `The trip ended on ${formatDay(i.dateTo!)}, so it moved to Travelled.` });
   }
   return moved;

@@ -12,7 +12,9 @@ import { readPrices, type RawOption } from "@/lib/quote-rules";
 import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, emailVersion, EmailVersionInput, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
 import { versionName } from "@/lib/round-rules";
 import { addNote, addTask, completeTask, handOver, HandoverInput, markNoteSeen, TaskInput } from "@/lib/team";
+import { addTripDocument, removeTripDocument, setSupplierRef } from "@/lib/trip-docs";
 import { readTripMoney, saveTripMoney } from "@/lib/trip-money";
+import { DOC_KINDS } from "@/lib/trip-ref-rules";
 import { uploaded } from "@/lib/uploads";
 
 export interface InquiryFormState {
@@ -352,4 +354,29 @@ export async function saveTripMoneyAction(f: FormData) {
     await saveTripMoney(user, inquiryId, m, /^[0-9a-f]{24}$/.test(supplierId) ? supplierId : null);
     return "Trip money saved.";
   }, "money");
+}
+
+export async function addTripDocumentAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    const kind = z.enum(DOC_KINDS as [string, ...string[]], "Choose what kind of document it is.").parse(str(f, "kind"));
+    const doc = await addTripDocument(user, inquiryId, kind as (typeof DOC_KINDS)[number], str(f, "note").trim() || undefined, uploaded(f.get("file")));
+    return `${doc.file.name} added.`;
+  }, "documents");
+}
+
+export async function removeTripDocumentAction(f: FormData) {
+  const user = await requireUser("admin");
+  return run(f, async (inquiryId) => {
+    await removeTripDocument(user, inquiryId, str(f, "docId"));
+    return "Document deleted.";
+  }, "documents");
+}
+
+export async function supplierRefAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (inquiryId) => {
+    await setSupplierRef(user, inquiryId, str(f, "supplierRef"));
+    return "Supplier's reference saved.";
+  }, "documents");
 }

@@ -6,6 +6,7 @@ import { type Actor, createInquiry, InquiryInput } from "./inquiries";
 import { daysBetween, formatDay, isDay } from "./inquiry-rules";
 import { addTask } from "./team";
 import { saveTripMoney } from "./trip-money";
+import { giveTripNo } from "./trip-no";
 import type { TripMoney } from "./types";
 import type { Session } from "./session";
 
@@ -28,6 +29,8 @@ export const PastTripInput = z
     source: z.enum(["whatsapp", "website", "phone", "referral", "other"], "Say how they found Journeys Unlimited."),
     referredBy: z.preprocess(blank, z.string().trim().max(120).optional()),
     supplierId: z.preprocess(blank, z.string().regex(/^[0-9a-f]{24}$/).optional()),
+    /** The supplier's own booking reference. */
+    supplierRef: z.preprocess((v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() || undefined : v), z.string().max(60, "Keep the supplier's reference under 60 characters.").optional()),
     notes: z.preprocess(blank, z.string().trim().max(3000, "Keep the notes under 3,000 characters.").optional()),
     /** A day to get in touch again about a new trip: it becomes a task for whoever adds the trip. */
     contactOn: z.preprocess(blank, z.string().refine(isDay, "The day to contact them is not a real date.").optional()),
@@ -63,10 +66,12 @@ export async function addPastTrip(user: Session, customerId: string, input: Past
   const id = await createInquiry(actor, customerId, details, {}, today);
   const now = new Date();
   // It starts as a closed trip: no follow-up, not on anyone's Follow-ups.
-  await inquiries.updateOne({ _id: id }, { $set: { stage: booked ? "approved" : "travelled", stageSince: now } });
+  await inquiries.updateOne({ _id: id }, { $set: { stage: booked ? "approved" : "travelled", stageSince: now, ...(input.supplierRef ? { supplierRef: input.supplierRef } : {}) } });
+  await giveTripNo(id, now);
   const facts = [
     booked ? `Booked trip: travelling ${formatDay(input.dateFrom)} to ${formatDay(input.dateTo)}. It moves to Travelled the day after it ends.` : `Past trip: travelled ${formatDay(input.dateFrom)} to ${formatDay(input.dateTo)}.`,
     supplier ? `Supplier: ${supplier.name}.` : "",
+    input.supplierRef ? `Supplier's reference: ${input.supplierRef}.` : "",
   ].filter(Boolean);
   const i = (await inquiries.findOne({ _id: id }, { projection: { customerId: 1 } }))!;
   await activity.insertOne({ _id: newId(), inquiryId: id, customerId: i.customerId, at: now, by: user.uid, byName: user.name, kind: "stage", text: facts.join(" ") });

@@ -128,16 +128,21 @@ export function PastForm({ customer, suppliers, today }: { customer?: { id: stri
             </Field>
           )}
         </div>
-        <Field label="Supplier used (optional)">
-          <select className="field sm:max-w-sm" name="supplierId" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-            <option value="">None or not on the list</option>
-            {suppliers.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Supplier used (optional)">
+            <select className="field" name="supplierId" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              <option value="">None or not on the list</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Supplier's reference (optional)" hint="Their booking number. Documents like the invoice are added on the trip's page after saving.">
+            <input className="field" name="supplierRef" maxLength={60} defaultValue={v("supplierRef")} />
+          </Field>
+        </div>
         <Field label="Notes (optional)" hint="What they liked, what to do differently next time, family details worth remembering.">
           <textarea className="field min-h-24" name="notes" maxLength={3000} defaultValue={v("notes")} />
         </Field>

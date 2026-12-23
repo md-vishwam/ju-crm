@@ -14,7 +14,11 @@ export function InquiryLine({ row, today, now, showCustomer = true, owner }: { r
   const days = daysInStage(i.stageSince, now);
   return (
     <Link href={`/inquiries/${i._id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-line bg-card px-4 py-3 text-sm hover:border-navy">
-      <span className="w-20 text-xs text-muted">{i.inquiryNo}</span>
+      <span className="w-24 text-xs text-muted">
+        {i.tripNo ?? i.inquiryNo}
+        {i.tripNo && <span className="block">{i.inquiryNo}</span>}
+        {i.supplierRef && <span className="block">Ref {i.supplierRef}</span>}
+      </span>
       <span className="min-w-48 flex-1">
         <span className="font-semibold text-navy">{i.destinations}</span>
         {showCustomer && <span className="text-muted"> · {row.customer?.name ?? "Customer missing"}</span>}

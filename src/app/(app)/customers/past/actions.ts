@@ -22,7 +22,7 @@ const str = (f: FormData, k: string) => {
   const v = f.get(k);
   return typeof v === "string" ? v : "";
 };
-const FIELDS = ["customerId", "firstName", "lastName", "name", "phone", "email", "destinations", "dateFrom", "dateTo", "tripType", "adults", "children", "source", "referredBy", "supplierId", "notes", "contactOn", "paidTo", ...["revenue", "cost", "commission"].flatMap((m) => [`${m}Amount`, `${m}Currency`, `${m}Rate`, `${m}RateSource`, `${m}RateDate`])];
+const FIELDS = ["customerId", "firstName", "lastName", "name", "phone", "email", "destinations", "dateFrom", "dateTo", "tripType", "adults", "children", "source", "referredBy", "supplierId", "supplierRef", "notes", "contactOn", "paidTo", ...["revenue", "cost", "commission"].flatMap((m) => [`${m}Amount`, `${m}Currency`, `${m}Rate`, `${m}RateSource`, `${m}RateDate`])];
 
 /** Adds a past customer (or picks one on file) and their trip. */
 export async function savePastTripAction(prev: PastFormState, f: FormData): Promise<PastFormState> {

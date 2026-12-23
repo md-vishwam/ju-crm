@@ -3,6 +3,7 @@ import type { Filter } from "mongodb";
 import { z } from "zod";
 import { CrmError, customerSearch, newId } from "./customers";
 import { collections } from "./db";
+import { giveTripNo } from "./trip-no";
 import { changedFields, daysBetween, formatDay, isDay, isOpen, LOST, OPEN_STAGES, SOURCE, STAGE, STAGES } from "./inquiry-rules";
 import { waitingOn } from "./round-rules";
 import type { Session } from "./session";
@@ -152,6 +153,7 @@ export async function setStage(user: Session, id: string, stage: InquiryStage, l
         ? `Reopened: ${STAGE[before.stage].label} → ${STAGE[stage].label}.`
         : `Stage: ${STAGE[before.stage].label} → ${STAGE[stage].label}.`;
   await log(user, before, "stage", text, now);
+  await giveTripNo(id, now);
 }
 
 export async function setFollowUp(user: Session, id: string, input: FollowUpInput, today: string): Promise<void> {
@@ -242,7 +244,7 @@ export async function listInquiries(opts: { q?: string; stage?: InquiryStage; li
     const who = await customers.find(customerSearch(q), { projection: { _id: 1 } }).limit(200).toArray();
     filter = {
       ...filter,
-      $or: [{ inquiryNo: { $regex: escapeRegex(q), $options: "i" } }, { destinations: { $regex: escapeRegex(q), $options: "i" } }, { customerId: { $in: who.map((c) => c._id) } }],
+      $or: [{ inquiryNo: { $regex: escapeRegex(q), $options: "i" } }, { tripNo: { $regex: escapeRegex(q), $options: "i" } }, { supplierRef: { $regex: escapeRegex(q), $options: "i" } }, { destinations: { $regex: escapeRegex(q), $options: "i" } }, { customerId: { $in: who.map((c) => c._id) } }],
     };
   }
   return withCustomers(await inquiries.find(filter).sort({ updatedAt: -1 }).limit(opts.limit ?? 300).toArray());

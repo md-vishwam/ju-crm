@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { addNoteAction, followUpAction, inquiryNoteSeenAction, markLostAction, packagesSentAction, setStageAction } from "../actions";
 import { CustomerVersions, SupplierRequests } from "./rounds";
 import { TeamBox } from "./team";
+import { TripDocsBox } from "./trip-docs";
 import { TripMoneyBox } from "./trip-money";
 import { PersonOptions } from "@/components/team";
 import { InquiryLine } from "@/components/inquiry-row";
@@ -112,7 +113,9 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
         badge={<span className={`pill ${stage.className}`}>{stage.label}</span>}
         about={
           <>
-            {i.inquiryNo} · added {sydney(i.createdAt)} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(i, team)}
+            {i.tripNo ? `${i.tripNo} · ` : ""}
+            {i.inquiryNo}
+            {i.supplierRef ? ` · supplier ref ${i.supplierRef}` : ""} · added {sydney(i.createdAt)} · looked after by {owner?._id === user.uid ? "you" : ownerLabel(i, team)}
             {open && ` · ${waiting === "us" ? "your move" : waiting === "supplier" ? "waiting on supplier" : "waiting on customer"} ${days === 0 ? "since today" : `for ${daysText(days)}`}`}
           </>
         }
@@ -288,6 +291,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
 
         <div className="order-2 flex min-w-0 flex-col gap-5 lg:order-none">
           {(i.stage === "travelled" || i.stage === "approved") && <TripMoneyBox i={i} suppliers={suppliers} today={today} />}
+          <TripDocsBox i={i} isAdmin={user.role === "admin"} filesOn={filesEnabled()} />
           <TeamBox i={i} team={team} me={user.uid} open={open} today={today} tasks={tasks} done={done} />
           <section className="rounded-2xl border border-line bg-card p-5">
             <h2 className="font-display text-xl text-navy">Next follow-up</h2>

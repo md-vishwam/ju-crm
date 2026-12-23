@@ -1214,7 +1214,7 @@ const PHASES = {
     const trip = {
       firstName: "Test", lastName: "Past Example", phone: "", email: "test-past@example.invalid", destinations: "Rajasthan (past test)", dateFrom: plus(-200), dateTo: plus(-188), tripType: "holiday", adults: "2", children: "1", source: "referral", referredBy: "Asha (test)",
       revenueAmount: "8,400", revenueCurrency: "AUD", costAmount: "350,000", costCurrency: "INR", costRate: "50", costRateSource: "typed", commissionAmount: "-200", commissionCurrency: "AUD",
-      supplierId: supplier?._id ?? "", notes: "Loved the palace hotels.", contactOn: plus(30),
+      supplierId: supplier?._id ?? "", supplierRef: "  TD   4471 ", notes: "Loved the palace hotels.", contactOn: plus(30),
     };
     const count0 = await col("inquiries").countDocuments({});
     await admin.submit("/customers/past", 'name="destinations"', { ...trip, revenueAmount: "" }, "Add trip");
@@ -1255,6 +1255,38 @@ const PHASES = {
     const wrong = await admin.submit(`/inquiries/${i._id}`, 'name="revenueAmount"', { revenueAmount: "lots", revenueCurrency: "AUD" }, "Save trip money");
     check("an amount that is not a number is refused, and nothing changes", wrong.text.includes("The trip's revenue should be a number") && (await col("inquiries").findOne({ _id: i._id })).money.revenue.aud === 9000, wrong.text.slice(0, 200));
 
+    // References and documents.
+    const year = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", year: "numeric" }).format(new Date());
+    const iRef = await col("inquiries").findOne({ _id: i._id });
+    const refPage = await admin.get(`/inquiries/${i._id}`);
+    check(
+      "a past trip gets a JU trip number for the year it was added, and keeps the supplier's reference tidied",
+      new RegExp(`^JU-${year}-\\d{3,}$`).test(iRef.tripNo ?? "") && iRef.supplierRef === "TD 4471" && refPage.text.includes(iRef.tripNo) && refPage.text.includes("supplier ref TD 4471") && hist.some((l) => l.includes("Supplier's reference: TD 4471.")),
+      `${iRef.tripNo} ${iRef.supplierRef}`,
+    );
+    const found1 = await admin.get(`/inquiries?tab=all&q=${encodeURIComponent(iRef.tripNo ?? "x")}`);
+    const found2 = await admin.get(`/inquiries?tab=all&q=${encodeURIComponent("TD 4471")}`);
+    check("searching Inquiries finds the trip by its JU number and by the supplier's reference", found1.text.includes("Rajasthan (past test)") && found2.text.includes("Rajasthan (past test)"), `${found1.text.slice(0, 200)} || ${found2.text.slice(0, 200)}`);
+    const refSaved = await admin.submit(`/inquiries/${i._id}`, 'name="supplierRef"', { supplierRef: "TD-4471-B" }, "Save");
+    check("the supplier's reference can be changed on the trip", refSaved.text.includes("Supplier's reference saved.") && (await col("inquiries").findOne({ _id: i._id })).supplierRef === "TD-4471-B", refSaved.text.slice(0, 200));
+    const pdfFile = (name) => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" });
+    const docAdded = await admin.submit(`/inquiries/${i._id}`, 'name="kind"', { kind: "invoice", note: "Balance invoice (test)", file: pdfFile("Balance invoice.pdf") }, "Add document");
+    const withDoc = await col("inquiries").findOne({ _id: i._id });
+    const doc = withDoc.documents?.[0];
+    const dl = doc ? await fetch(`${BASE}/inquiries/${i._id}/documents/${doc.id}/file`, { headers: { cookie: admin.header() } }) : null;
+    const dlText = dl ? Buffer.from(await dl.arrayBuffer()).toString("latin1") : "";
+    check(
+      "an invoice can be added to a past trip, is listed, opens for a signed-in person, and is in the history",
+      docAdded.text.includes("Balance invoice.pdf added.") && withDoc.documents.length === 1 && doc.kind === "invoice" && doc.note === "Balance invoice (test)" && docAdded.text.includes("Balance invoice (test)") && dl?.status === 200 && dlText.startsWith("%PDF") &&
+        (await col("activity").find({ inquiryId: i._id }).sort({ at: -1 }).limit(1).next()).text === "Document added: Invoice, Balance invoice.pdf (Balance invoice (test)).",
+      `${docAdded.text.slice(0, 200)} ${dl?.status}`,
+    );
+    const anon = doc ? await fetch(`${BASE}/inquiries/${i._id}/documents/${doc.id}/file`, { redirect: "manual" }) : null;
+    await anon?.arrayBuffer();
+    check("a document can't be opened without signing in", anon && anon.status !== 200, anon?.status);
+    const notOk = await admin.submit(`/inquiries/${i._id}`, 'name="kind"', { kind: "ticket", file: new File(["just some text"], "notes.txt", { type: "text/plain" }) }, "Add document");
+    check("a file that isn't a PDF, Word file or picture is refused", notOk.text.includes("That file can't be used.") && (await col("inquiries").findOne({ _id: i._id })).documents.length === 1, notOk.text.slice(0, 200));
+
     const count = async () => col("inquiries").countDocuments({ customerId: c._id });
     // A trip that is booked and paid but has not ended: kept as Approved with its money, then Travelled once it ends.
     const bk = await admin.submit(`/customers/past?customer=${c._id}`, 'name="destinations"', { destinations: "Goa (past test)", dateFrom: plus(3), dateTo: plus(20), adults: "2", children: "0", source: "referral", tripType: "holiday", revenueAmount: "0", revenueCurrency: "AUD", costAmount: "0", costCurrency: "AUD", commissionAmount: "0", commissionCurrency: "AUD" }, "Add trip");
@@ -1290,6 +1322,15 @@ const PHASES = {
     const dPage = await admin.get(`/inquiries/${d?._id}`);
     check("its trip page says the customer paid the supplier directly", dPage.text.includes("The supplier directly") && dPage.text.includes("Total the customer paid the supplier") && dPage.text.includes("Commission the supplier paid us") && dPage.text.includes("AUD 150"), dPage.text.slice(0, 300));
 
+    // Only admins delete a document, and its file goes too.
+    const docNow = (await col("inquiries").findOne({ _id: i._id })).documents[0];
+    const gone = await admin.submit(`/inquiries/${i._id}`, `value="${docNow.id}"`, {}, "Delete for good");
+    const after = await fetch(`${BASE}/inquiries/${i._id}/documents/${docNow.id}/file`, { headers: { cookie: admin.header() } });
+    await after.arrayBuffer();
+    check("an admin can delete a document, and it can't be opened any more", gone.text.includes("Document deleted.") && (await col("inquiries").findOne({ _id: i._id })).documents.length === 0 && after.status === 404, `${gone.text.slice(0, 160)} ${after.status}`);
+    // A booked trip gets its number too.
+    check("a booked trip gets a JU trip number as well", /^JU-\d{4}-\d{3,}$/.test((await col("inquiries").findOne({ _id: goa._id })).tripNo ?? ""));
+
     // Analytics: admins only, adding up the trips that have money.
     const an = await admin.get(`/analytics?fy=all`);
     check(
@@ -1307,6 +1348,8 @@ const PHASES = {
     try {
       const blocked = await staff.get("/analytics");
       check("staff see no Analytics link and are turned away from it", blocked.path === "/" && !blocked.html.includes('href="/analytics"') && an.html.includes('href="/analytics"'), blocked.path);
+      const staffTrip = await staff.get(`/inquiries/${i._id}`);
+      check("staff see the trip's documents and can add one, but can't delete", staffTrip.text.includes("Balance invoice.pdf") && staffTrip.text.includes("Add document") && !staffTrip.text.includes("Delete for good"), staffTrip.text.slice(0, 200));
     } finally {
       await col("users").updateOne({ email: STAFF }, { $set: { role: was } });
     }
