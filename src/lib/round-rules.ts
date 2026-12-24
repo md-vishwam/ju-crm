@@ -22,7 +22,6 @@ export function waitingOn(i: Pick<InquiryDoc, "stage" | "openRequests" | "openVe
 export const PURPOSE: Record<SupplierRequestDoc["purpose"], string> = { itinerary: "An itinerary", price: "A price for the agreed itinerary" };
 export const PURPOSE_SHORT: Record<SupplierRequestDoc["purpose"], string> = { itinerary: "itinerary", price: "price" };
 export const VERSION_KIND: Record<VersionDoc["kind"], string> = { itinerary: "Itinerary", quote: "Quote" };
-export const VERSION_KIND_HINT: Record<VersionDoc["kind"], string> = { itinerary: "Itinerary (no prices)", quote: "Quote (with prices)" };
 
 export const VERSION_STATUS: Record<VersionDoc["status"], { label: string; className: string }> = {
   draft: { label: "Not sent yet", className: "bg-slate-200 text-slate-700" },
@@ -62,12 +61,38 @@ export function dayProblem(label: string, day: string, today: string, notBefore?
   return null;
 }
 
+/**
+ * What the one "Add an itinerary or quote" form takes: a file a supplier sent, or ours for the
+ * customer. The two supplier kinds are saved under Suppliers; the other two are versions.
+ */
+export const ADD_KINDS = ["supplier_itinerary", "supplier_quote", "itinerary", "quote"] as const;
+export type AddKind = (typeof ADD_KINDS)[number];
+export const ADD_KIND: Record<AddKind, string> = { supplier_itinerary: "Supplier itinerary", supplier_quote: "Supplier quote", itinerary: "Our itinerary (no prices)", quote: "Our quote (with prices)" };
+export const isSupplierKind = (k: string): k is "supplier_itinerary" | "supplier_quote" => k === "supplier_itinerary" || k === "supplier_quote";
+
+/** How a version goes to the customer when "send" is ticked. Each sends their private link, never the file itself. */
+export const SEND_VIA = ["email", "whatsapp", "link"] as const;
+export type SendVia = (typeof SEND_VIA)[number];
+
+/** A supplier's file in a few words: "Travel Dilse's quote TD-4471". */
+export const supplierFileName = (r: Pick<SupplierRequestDoc, "supplierName" | "purpose" | "ref">) => `${r.supplierName}'s ${r.purpose === "price" ? "quote" : "itinerary"}${r.ref ? ` ${r.ref}` : ""}`;
+
+/**
+ * What the add form starts on: the supplier's file when one is being waited for (the one asked
+ * first), with that supplier chosen; otherwise our own file for where the inquiry is up to.
+ */
+export function usualAddKind(stage: InquiryStage, requests: Pick<SupplierRequestDoc, "status" | "purpose" | "supplierId" | "sentOn">[]): { kind: AddKind; supplierId?: string } {
+  const waiting = requests.filter((r) => r.status === "open").sort((a, b) => a.sentOn.localeCompare(b.sentOn))[0];
+  if (waiting) return { kind: waiting.purpose === "price" ? "supplier_quote" : "supplier_itinerary", supplierId: waiting.supplierId };
+  return { kind: usualKind(stage) };
+}
+
 export const versionName = (v: Pick<VersionDoc, "no" | "kind">) => `${VERSION_KIND[v.kind]} v${v.no}`;
 
 /** "Sent 12 Dec 2026 · waiting 3 days", "Sent 12 Dec 2026 · answered 15 Dec 2026 (3 days)". */
 export function requestLine(r: Pick<SupplierRequestDoc, "status" | "sentOn" | "backOn" | "unasked">, today: string): string {
-  // Their file was recorded with a version, with no request made here first.
-  if (r.unasked && r.backOn) return `Received ${formatDay(r.backOn)} · recorded with a version, not asked for here`;
+  // Their file was added with no request made here first.
+  if (r.unasked && r.backOn) return `Received ${formatDay(r.backOn)} · not asked for here`;
   const sent = `Sent ${formatDay(r.sentOn)}`;
   if (r.status === "cancelled") return `${sent} · cancelled`;
   if (r.status === "answered" && r.backOn) {

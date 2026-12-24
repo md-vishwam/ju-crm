@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayProblem, requestLine, stageOnAccepted, stageOnRequest, stageOnSent, usualKind, usualPurpose, versionLine, versionName, waitingOn } from "./round-rules";
+import { ADD_KIND, ADD_KINDS, dayProblem, isSupplierKind, requestLine, stageOnAccepted, stageOnRequest, stageOnSent, supplierFileName, usualAddKind, usualKind, usualPurpose, versionLine, versionName, waitingOn } from "./round-rules";
 
 describe("waitingOn", () => {
   it("follows the stage when nothing has been recorded", () => {
@@ -83,7 +83,7 @@ describe("the lines under each request and version", () => {
     expect(requestLine({ status: "open", sentOn: "2026-12-16" }, today)).toBe("Sent 16 Dec 2026 · waiting 3 days");
     expect(requestLine({ status: "answered", sentOn: "2026-12-16", backOn: "2026-12-18" }, today)).toBe("Sent 16 Dec 2026 · answered 18 Dec 2026 (2 days)");
     expect(requestLine({ status: "answered", sentOn: "2026-12-16", backOn: "2026-12-16" }, today)).toBe("Sent 16 Dec 2026 · answered 16 Dec 2026 (same day)");
-    expect(requestLine({ status: "answered", sentOn: "2026-12-18", backOn: "2026-12-18", unasked: true }, today)).toBe("Received 18 Dec 2026 · recorded with a version, not asked for here");
+    expect(requestLine({ status: "answered", sentOn: "2026-12-18", backOn: "2026-12-18", unasked: true }, today)).toBe("Received 18 Dec 2026 · not asked for here");
     expect(requestLine({ status: "cancelled", sentOn: "2026-12-16" }, today)).toBe("Sent 16 Dec 2026 · cancelled");
   });
   it("a version", () => {
@@ -95,5 +95,30 @@ describe("the lines under each request and version", () => {
     expect(versionLine({ status: "changes", sentOn: "2026-12-15", answeredOn: "2026-12-16" }, today)).toBe("Sent 15 Dec 2026 · changes asked 16 Dec 2026");
     expect(versionLine({ status: "replaced", sentOn: "2026-12-15" }, today)).toBe("Sent 15 Dec 2026 · replaced by a newer version before they answered");
     expect(versionLine({ status: "discarded" }, today)).toBe("Discarded before it was sent");
+  });
+});
+
+describe("the one form that adds an itinerary or quote", () => {
+  it("offers a supplier's itinerary or quote, then ours, in that order", () => {
+    expect(ADD_KINDS.map((k) => ADD_KIND[k])).toEqual(["Supplier itinerary", "Supplier quote", "Our itinerary (no prices)", "Our quote (with prices)"]);
+    expect(ADD_KINDS.filter(isSupplierKind)).toEqual(["supplier_itinerary", "supplier_quote"]);
+  });
+  it("starts on the supplier's file when one is being waited for, with the supplier asked first chosen", () => {
+    const asked = [
+      { status: "open" as const, purpose: "price" as const, supplierId: "b", sentOn: "2026-12-20" },
+      { status: "open" as const, purpose: "itinerary" as const, supplierId: "a", sentOn: "2026-12-18" },
+      { status: "answered" as const, purpose: "itinerary" as const, supplierId: "c", sentOn: "2026-12-01" },
+    ];
+    expect(usualAddKind("with_supplier", asked)).toEqual({ kind: "supplier_itinerary", supplierId: "a" });
+    expect(usualAddKind("quote_requested", [asked[0]])).toEqual({ kind: "supplier_quote", supplierId: "b" });
+  });
+  it("otherwise starts on ours: an itinerary until prices are being worked on, then a quote", () => {
+    expect(usualAddKind("new", [])).toEqual({ kind: "itinerary" });
+    expect(usualAddKind("in_discussion", [{ status: "answered", purpose: "itinerary", supplierId: "c", sentOn: "2026-12-01" }])).toEqual({ kind: "itinerary" });
+    expect(usualAddKind("itinerary_agreed", [{ status: "cancelled", purpose: "price", supplierId: "c", sentOn: "2026-12-01" }])).toEqual({ kind: "quote" });
+  });
+  it("names a supplier's file by who sent it, what it is and their reference", () => {
+    expect(supplierFileName({ supplierName: "Travel Dilse", purpose: "price", ref: "TD-4471" })).toBe("Travel Dilse's quote TD-4471");
+    expect(supplierFileName({ supplierName: "Travel Dilse", purpose: "itinerary" })).toBe("Travel Dilse's itinerary");
   });
 });

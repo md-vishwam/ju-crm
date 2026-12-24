@@ -68,7 +68,7 @@ const ADMIN = "test-admin@example.invalid";
 const STAFF = "test-staff@example.invalid";
 const TEST_EMAIL = /@example\.invalid$/;
 // Phone numbers set aside for tests and drama: they belong to nobody.
-const TEST_PHONES = ["61491570006", "61491570156", "61491570157", "61491570158", "61491570159", "61491570110", "61491570313"];
+const TEST_PHONES = ["61491570006", "61491570156", "61491570157", "61491570158", "61491570159", "61491570110", "61491570313", "61491570737", "61491571266"];
 const RESTORE_DB = "jucrm_restore_test";
 const BACKUP_FILE = path.join(tmpdir(), "ju-crm-flow-test.json.gz");
 const STATE_FILE = path.resolve(".data/flow-test-state.json");
@@ -841,9 +841,9 @@ const PHASES = {
     const [r1b] = await requests();
     let i;
     const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
-    const bare = await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala" });
-    check("a version with no file and no note is refused", bare.text.includes("Add the file you will send, or a note on what this version is.") && (await versions()).length === 0, bare.text.slice(0, 200));
-    const draft = await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala, 22 nights", note: "Two hotel options.", from: `request:${r1b._id}`, ...(filesOn ? { file: pdf("Kerala+Karnataka itinerary.pdf") } : {}) });
+    await admin.submit(iPage, 'name="kind"', { kind: "itinerary", title: "Karnataka and Kerala" }, "Save");
+    check("a version with no file and no note is refused", (await versions()).length === 0);
+    const draft = await admin.submit(iPage, 'name="kind"', { kind: "itinerary", title: "Karnataka and Kerala, 22 nights", note: "Two hotel options.", fromRequestId: r1b._id, ...(filesOn ? { file: pdf("Kerala+Karnataka itinerary.pdf") } : {}) });
     let [v1] = await versions();
     i = await inq();
     check(
@@ -868,14 +868,14 @@ const PHASES = {
     const { admin, today, iPage, inq, versions, history, pdf } = await rounds();
     let i;
     const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
-    const second = await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala, 22 nights", note: "Munnar hotel swapped." }, "Save and mark as sent today");
+    const second = await admin.submit(iPage, 'name="kind"', { kind: "itinerary", title: "Karnataka and Kerala, 22 nights", note: "Munnar hotel swapped.", send: "yes", via: "link" }, "Save");
     let all = await versions();
-    check("'Save and mark as sent today' does both: Itinerary v2 is with the customer", second.text.includes("Itinerary v2 is saved and marked as sent today.") && all.length === 2 && all[1].no === 2 && all[1].status === "sent" && all[1].sentOn === today && (await inq()).openVersions === 1, second.text.slice(0, 200));
-    await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala, 21 nights", note: "One night less in Kochi." }, "Save and mark as sent today");
+    check("with send ticked, one save does both: Itinerary v2 is with the customer", second.text.includes("Itinerary v2 is saved and marked as sent today.") && all.length === 2 && all[1].no === 2 && all[1].status === "sent" && all[1].sentOn === today && (await inq()).openVersions === 1, second.text.slice(0, 200));
+    await admin.submit(iPage, 'name="kind"', { kind: "itinerary", title: "Karnataka and Kerala, 21 nights", note: "One night less in Kochi.", send: "yes", via: "link" }, "Save");
     all = await versions();
     check("sending a newer version replaces an older one the customer never answered", all.length === 3 && all[1].status === "replaced" && all[2].status === "sent" && (await inq()).openVersions === 1 && (await history()).some((h) => h.includes("It replaces Itinerary v2")), JSON.stringify(all.map((v) => v.status)));
     if (filesOn) {
-      await admin.submit(iPage, 'name="from"', { title: "Thrown away", file: pdf("Wrong file.pdf") });
+      await admin.submit(iPage, 'name="kind"', { kind: "itinerary", title: "Thrown away", file: pdf("Wrong file.pdf") }, "Save");
       const wrongOne = (await versions())[3];
       const gone = await admin.submit(iPage, "Discard it", {});
       const after = (await versions())[3];
@@ -900,7 +900,7 @@ const PHASES = {
     const saved = await admin.submit("/admin/settings", 'name="alertEmails"', { alertEmails: (before.alertEmails ?? []).join(", "), markupPct: "12" });
     check("the usual markup is saved in Settings", saved.text.includes("the usual markup") && (await col("settings").findOne({ _id: "settings" })).markupPct === 12, saved.text.slice(0, 200));
 
-    const quote = await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala, 21 nights", note: "Two hotel grades.", from: `request:${r2._id}` }, "Save and mark as sent today");
+    const quote = await admin.submit(iPage, 'name="kind"', { kind: "quote", title: "Karnataka and Kerala, 21 nights", note: "Two hotel grades.", fromRequestId: r2._id, send: "yes", via: "link" }, "Save");
     const q = (await versions()).at(-1);
     check(
       "a quote is saved unsent and goes straight on to its prices page, which starts with the usual markup and the supplier's currency",
@@ -1038,7 +1038,7 @@ const PHASES = {
     const closed = await admin.get(iPage);
     check(
       "the won inquiry is kept as it was and points to its trip, with nothing more to add, move or edit",
-      closed.text.includes(`This inquiry became trip ${trip.tripNo}`) && closed.html.includes(`href="/trips/${trip._id}"`) && closed.text.includes("Itinerary v1") && closed.text.includes("Test Rounds Supplier (test)") && !closed.text.includes("Ask a supplier") && !closed.html.includes('name="supplierId"') && !closed.html.includes('name="from"') && !closed.html.includes('name="answer"') && !closed.html.includes('name="stage"') && !closed.html.includes('name="reason"') && !closed.html.includes(`href="/inquiries/${after._id}/edit"`) && !closed.text.includes("Trip money"),
+      closed.text.includes(`This inquiry became trip ${trip.tripNo}`) && closed.html.includes(`href="/trips/${trip._id}"`) && closed.text.includes("Itinerary v1") && closed.text.includes("Test Rounds Supplier (test)") && !closed.text.includes("Ask a supplier") && !closed.html.includes('name="supplierId"') && !closed.html.includes('name="kind"') && !closed.html.includes('name="answer"') && !closed.html.includes('name="stage"') && !closed.html.includes('name="reason"') && !closed.html.includes(`href="/inquiries/${after._id}/edit"`) && !closed.text.includes("Trip money"),
       closed.text.slice(0, 300),
     );
     const twice = await admin.post(accepted, 'name="dateFrom"', { dateFrom: plus(40), dateTo: plus(52) }, "Won: start the trip");
@@ -1057,7 +1057,7 @@ const PHASES = {
     await add({ name: "Test Link Example", phone: "0491 570 158", email: "test-link@example.invalid", destinations: "Rajasthan (test)" });
     const { iPage, inq, versions, activity, pdf, linkOf, lastMail } = await linked();
     const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
-    const first = await admin.submit(iPage, 'name="from"', { title: "Rajasthan, 10 nights", note: "STAFF NOTE: margin is thin.", ...(filesOn ? { file: pdf("Rajasthan itinerary.pdf") } : {}) }, "Save and mark as sent today");
+    const first = await admin.submit(iPage, 'name="kind"', { kind: "itinerary", title: "Rajasthan, 10 nights", note: "STAFF NOTE: margin is thin.", ...(filesOn ? { file: pdf("Rajasthan itinerary.pdf") } : {}), send: "yes", via: "link" }, "Save");
     const [v1] = await versions();
     const link = linkOf(first.html);
     check(
@@ -1115,7 +1115,7 @@ const PHASES = {
 
   async x() {
     const { admin, plus, iPage, inq, versions, activity, linkOf, lastMail } = await linked();
-    await admin.submit(iPage, 'name="from"', { kind: "quote", title: "Rajasthan, 12 nights", note: "Two hotel grades." });
+    await admin.submit(iPage, 'name="kind"', { kind: "quote", title: "Rajasthan, 12 nights", note: "Two hotel grades." }, "Save");
     const q = (await versions()).at(-1);
     const sent = await admin.submit(`${iPage}/versions/${q._id}/prices`, 'name="optName"', { currency: "AUD", markupPct: "12", optName: ["Option 1", "Option 2"], optPeople: ["2", "2"], optPerPerson: ["2,400", "2,950"], optCost: ["250,000", "306,000"], optCostCurrency: ["INR", "INR"], optRate: ["58.2", "58.2"] }, "Save and mark as sent today");
     const link = linkOf(sent.html);
@@ -1161,7 +1161,7 @@ const PHASES = {
     const customer = await col("customers").findOne({ phoneKey: "61491570159" });
     const first = await col("inquiries").findOne({ customerId: customer._id });
     const iPage = `/inquiries/${first._id}`;
-    const draft = await admin.submit(iPage, 'name="from"', { title: "Bhutan, 7 nights", note: "First draft." });
+    const draft = await admin.submit(iPage, 'name="kind"', { kind: "itinerary", title: "Bhutan, 7 nights", note: "First draft." }, "Save");
     check("with email set up, a version not yet sent offers to email it, with the customer's address filled in", /name="to"[^>]*value="test-email@example.invalid"/.test(draft.html) && draft.text.includes("Email it and mark as sent today"), draft.text.slice(0, 200));
     const typo = await admin.submit(iPage, 'autoComplete="off" name="to"', { to: "not-an-address", message: "" }, "Email it and mark as sent today");
     check("an address that is not an email address is refused", typo.text.includes("That is not an email address.") && (await col("versions").findOne({ inquiryId: first._id })).status === "draft", typo.text.slice(0, 200));
@@ -1172,6 +1172,13 @@ const PHASES = {
       "when the email service refuses, the CRM says so and marks nothing as sent; the record keeps who and why, never the message or the link",
       refused.text.includes("The email did not go out, so nothing was marked as sent.") && v.status === "draft" && !v.sentOn && mail?.status === "failed" && mail.to === "test-email@example.invalid" && mail.subject === "Your itinerary from Journeys Unlimited: Bhutan, 7 nights" && !!mail.error && !mail.text && !mail.html && !JSON.stringify(mail).includes("/c/"),
       `${refused.text.slice(0, 200)} ${v.status} ${mail?.status} ${mail?.subject}`,
+    );
+    const viaForm = await admin.submit(iPage, 'name="kind"', { kind: "itinerary", title: "Bhutan, 8 nights", note: "One more night in Paro.", send: "yes", via: "email", message: "Here is the longer one." }, "Save");
+    const v2 = (await col("versions").find({ inquiryId: first._id }).sort({ no: 1 }).toArray())[1];
+    check(
+      "sending by email from the add form: the version is saved first, and when the email does not go out the page says it is saved but not sent, and nothing is marked as sent",
+      v2?.status === "draft" && !v2.sentOn && viaForm.text.includes("Itinerary v2 is saved, but it has not been sent. The email did not go out") && !viaForm.path.includes("sent="),
+      `${viaForm.path} ${viaForm.text.slice(0, 240)} ${v2?.status}`,
     );
   },
 
@@ -1265,62 +1272,106 @@ const PHASES = {
     const requests = () => col("supplier_requests").find({ inquiryId: first._id }).sort({ createdAt: 1 }).toArray();
     const versions = () => col("versions").find({ inquiryId: first._id }).sort({ no: 1 }).toArray();
     const history = async () => (await col("activity").find({ inquiryId: first._id }).sort({ at: 1 }).toArray()).map((a) => a.text);
+    const saved = async () => `${(await requests()).length} requests, ${(await versions()).length} versions`;
+    // The form is found by its "What it is" list. What a refused form says, and that it keeps what was typed, is checked in a real browser (npm run browser-check).
+    const FORM = 'name="kind"';
+    // Whether an option is the one chosen in the add form (other forms on the page list suppliers too).
+    const chosen = (html, value) => new RegExp(`<option[^>]*value="${value}"[^>]*selected`).test([...html.matchAll(/<form\b[^>]*>([\s\S]*?)<\/form>/g)].map((m) => m[0]).find((f) => f.includes(FORM)) ?? "");
+    const emailOff = (await (await fetch(`${BASE}/api/health`)).json()).email === "off";
     const page = await admin.get(iPage);
     check(
-      "Add a version has two parts: from the supplier, offering every supplier on the list, and for the customer",
-      page.text.includes("1. From the supplier (optional)") && page.text.includes("2. For the customer") && page.text.includes("Our own work: nothing from a supplier") && page.html.includes(`value="supplier:${supplier._id}"`) && page.text.includes("The file you will send to the customer") && !page.html.includes('name="fromRequestId"'),
+      "one form adds an itinerary or quote: a supplier's or ours, with nothing asked of a supplier it starts on our itinerary",
+      page.text.includes("Add an itinerary or quote") && ["supplier_itinerary", "supplier_quote", "itinerary", "quote"].every((k) => page.html.includes(`value="${k}"`)) && page.text.includes("Supplier itinerary") && page.text.includes("Our quote (with prices)") && chosen(page.html, "itinerary") && page.text.includes("Our own work: not from a supplier") && page.text.includes("Send this to the customer now") &&
+        !page.html.includes('name="supplierFile"') && !page.text.includes("Save and mark as sent today"),
       page.text.slice(0, 300),
     );
-    const theirs = { from: `supplier:${supplier._id}`, supplierFile: pdf("Supplier itinerary.pdf"), title: "Agra and Mathura, 4 nights" };
-    const bad = await admin.submit(iPage, 'name="from"', { ...theirs, supplierBackOn: today, file: new File(["plain text"], "notes.txt", { type: "text/plain" }) });
-    check("when the customer's file is refused, nothing at all is saved: no version, and no supplier's answer either", bad.text.includes("notes.txt can't be used.") && (await requests()).length === 0 && (await versions()).length === 0 && (await inq()).stage === "new", bad.text.slice(0, 200));
-    const future = await admin.submit(iPage, 'name="from"', { ...theirs, supplierBackOn: plus(1), note: "x" });
-    check("a day in the future for the supplier's file is refused", future.text.includes("The day the supplier's file came back can't be in the future.") && (await requests()).length === 0 && (await versions()).length === 0, future.text.slice(0, 200));
-    const orphan = await admin.submit(iPage, 'name="from"', { from: "", supplierFile: pdf("Supplier itinerary.pdf"), title: "Agra and Mathura, 4 nights", note: "x" });
-    check("a supplier's file with no supplier chosen is refused, so it is never kept with nobody's name on it", orphan.text.includes("Say which supplier sent that file, or take it off.") && (await versions()).length === 0, orphan.text.slice(0, 200));
 
-    const saved = await admin.submit(iPage, 'name="from"', { ...theirs, supplierBackOn: plus(-1), note: "Our version of their plan.", file: pdf("JU Agra Mathura.pdf") }, "Save and mark as sent today");
+    // ---- a supplier's file
+    const theirs = { kind: "supplier_itinerary", supplierId: supplier._id, title: "Agra 4 nights, their plan", ref: "  RS   4471 ", note: "Two hotel options." };
+    await admin.submit(iPage, FORM, { ...theirs, backOn: today, file: new File(["plain text"], "notes.txt", { type: "text/plain" }) }, "Save");
+    await admin.submit(iPage, FORM, { ...theirs, backOn: plus(1), file: pdf("Supplier itinerary.pdf") }, "Save");
+    await admin.submit(iPage, FORM, { ...theirs, supplierId: "", backOn: today, file: pdf("Supplier itinerary.pdf") }, "Save");
+    await admin.submit(iPage, FORM, { kind: "supplier_itinerary", supplierId: supplier._id, backOn: today, title: "Nothing in it" }, "Save");
+    check("a supplier's file is refused, with nothing saved, when the file is not a kind we keep, the day is in the future, no supplier is chosen, or there is neither a file nor a note", (await saved()) === "0 requests, 0 versions" && (await inq()).stage === "new", await saved());
+    const got = await admin.submit(iPage, FORM, { ...theirs, backOn: plus(-1), file: pdf("Supplier itinerary.pdf") }, "Save");
     const [r] = await requests();
-    const [v] = await versions();
-    const i = await inq();
     check(
-      "the supplier's file and the customer's file are saved in one go as two records: the supplier's answer (not asked for here) and the version made from it",
-      saved.text.includes("Itinerary v1 is saved and marked as sent today. The supplier's file is kept as their answer under Suppliers.") && (await requests()).length === 1 && r.status === "answered" && r.unasked === true && r.supplierId === supplier._id && r.purpose === "itinerary" && r.sentOn === plus(-1) && r.backOn === plus(-1) &&
-        r.file?.name === "Supplier-itinerary.pdf" && r.file.key.startsWith(`inquiries/${first._id}/requests/${r._id}/`) && (await store.has(r.file.key)) && v?.fromRequestId === r._id && v.status === "sent" && v.file?.name === "JU-Agra-Mathura.pdf" && (await store.has(v.file.key)) && i.stage === "with_customer" && i.openRequests === 0 && i.openVersions === 1,
-      `${saved.text.slice(0, 200)} | ${JSON.stringify(r ?? {}).slice(0, 300)} | ${i.stage}`,
+      "a supplier's itinerary is kept under Suppliers with who sent it, the day, its title, their reference and a note, as sent without being asked for here; no version is made",
+      (await saved()) === "1 requests, 0 versions" && r.status === "answered" && r.unasked === true && r.supplierId === supplier._id && r.purpose === "itinerary" && r.sentOn === plus(-1) && r.backOn === plus(-1) && r.title === "Agra 4 nights, their plan" && r.ref === "RS 4471" && r.answerNote === "Two hotel options." &&
+        r.file?.name === "Supplier-itinerary.pdf" && r.file.key.startsWith(`inquiries/${first._id}/requests/${r._id}/`) && (await store.has(r.file.key)) && (await inq()).openRequests === 0,
+      JSON.stringify(r ?? {}).slice(0, 400),
     );
-    const hist = await history();
     check(
-      "the page and the history read as what happened: the supplier sent a file, it was received (not asked for here), and the version was made from it",
-      saved.text.includes("Test Rounds Supplier (test) sent an itinerary") && saved.text.includes("recorded with a version, not asked for here") && saved.text.includes("Made from Test Rounds Supplier (test)'s file of") &&
-        hist.includes("Test Rounds Supplier (test) sent an itinerary (Supplier-itinerary.pdf).") && hist.some((h) => h.startsWith("Itinerary v1 added (JU-Agra-Mathura.pdf), not sent yet.")) && hist.includes("Stage: New → In discussion.") && hist.includes("Stage: In discussion → With customer."),
-      hist.join(" | "),
+      "the page and the history say what happened, and keeping a supplier's file makes a New inquiry Open",
+      got.text.includes("Test Rounds Supplier (test)'s itinerary RS 4471 is saved under Suppliers.") && got.text.includes("sent an itinerary") && got.text.includes("not asked for here") && got.text.includes("Agra 4 nights, their plan · Their reference: RS 4471") && (await inq()).stage === "in_discussion" &&
+        (await history()).includes("Test Rounds Supplier (test) sent an itinerary: Agra 4 nights, their plan (Supplier-itinerary.pdf), their reference RS 4471. Two hotel options.") && (await history()).at(-1) === "Stage: New → In discussion.",
+      `${got.text.slice(0, 200)} | ${(await history()).join(" | ")}`,
     );
+    check("straight after, the form is open on our itinerary with Made from already set to that file, named by its reference", got.path.includes(`made=${r._id}`) && chosen(got.html, "itinerary") && chosen(got.html, r._id) && got.text.includes("Test Rounds Supplier (test)'s itinerary RS 4471: Agra 4 nights, their plan, received"), got.path);
     const theirFile = await fetch(`${BASE}${iPage}/requests/${r._id}/file`, { headers: { cookie: admin.header() } });
     const theirText = Buffer.from(await theirFile.arrayBuffer()).toString("latin1");
     check("the supplier's file opens from the Suppliers box for someone signed in", theirFile.status === 200 && theirText.startsWith("%PDF"), theirFile.status);
 
-    // A supplier asked through JU Customers first: their file in this form answers that request, and no second one is made.
-    await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, purpose: "price", asked: "Price for 4 people, please.", sentOn: plus(-2) });
-    const early = await admin.submit(iPage, 'name="from"', { from: `supplier:${supplier._id}`, supplierBackOn: plus(-3), kind: "quote", title: "Agra and Mathura, 4 nights", note: "x" });
-    check("their file can't have come back before the day they were asked", early.text.includes("The day the supplier's file came back can't be before the day you asked Test Rounds Supplier (test)") && (await versions()).length === 1 && (await requests())[1].status === "open", early.text.slice(0, 240));
-    const priced = await admin.submit(iPage, 'name="from"', { from: `supplier:${supplier._id}`, supplierBackOn: today, supplierFile: pdf("Supplier price.pdf"), kind: "quote", title: "Agra and Mathura, 4 nights", note: "With their price." });
-    const rs = await requests();
-    const vs = await versions();
+    // ---- ours, made from it, sent in the same save
+    const ours = { kind: "itinerary", fromRequestId: r._id, title: "Agra and Mathura, 4 nights", note: "Our version of their plan." };
+    await admin.submit(iPage, FORM, { ...ours, send: "yes" }, "Save");
+    await admin.submit(iPage, FORM, { ...ours, send: "yes", via: "whatsapp" }, "Save");
+    // Where email is set up (not on a test computer) this one would go out, so it is only tried where it can't.
+    if (emailOff) await admin.submit(iPage, FORM, { ...ours, send: "yes", via: "email" }, "Save");
+    await admin.submit(iPage, FORM, { kind: "itinerary", title: "Agra and Mathura, 4 nights" }, "Save");
     check(
-      "when that supplier was asked here and is still waiting, their file answers that request (no second one is made), and the quote is made from it and goes on to its prices",
-      rs.length === 2 && rs[1].status === "answered" && !rs[1].unasked && rs[1].backOn === today && rs[1].file?.name === "Supplier-price.pdf" && vs.length === 2 && vs[1].kind === "quote" && vs[1].fromRequestId === rs[1]._id && priced.path.startsWith(`${iPage}/versions/${vs[1]._id}/prices`) && priced.text.includes("Quote v2 is saved. Now set its prices. The supplier's file is kept as their answer under Suppliers.") &&
-        (await history()).includes("Test Rounds Supplier (test) answered with Supplier-price.pdf."),
+      "ours is refused, with nothing saved, when send is ticked with no way chosen, when WhatsApp is chosen for a customer with no mobile number, when email is chosen and can't be sent, or when there is neither a file nor a note",
+      (await saved()) === "1 requests, 0 versions",
+      await saved(),
+    );
+    const sent = await admin.submit(iPage, FORM, { ...ours, file: pdf("JU Agra Mathura.pdf"), send: "yes", via: "link" }, "Save");
+    const [v1] = await versions();
+    check(
+      "our itinerary is saved as a version made from the supplier's file and, with send ticked, marked as sent today with its link picked out to copy",
+      sent.text.includes("Itinerary v1 is saved and marked as sent today. Copy its link below and send it to the customer.") && sent.path.includes(`sent=${v1?._id}`) && sent.html.includes('id="send"') && v1.fromRequestId === r._id && v1.status === "sent" && v1.sentOn === today && v1.file?.name === "JU-Agra-Mathura.pdf" && (await store.has(v1.file.key)) &&
+        (await inq()).stage === "with_customer" && (await inq()).openVersions === 1 && sent.text.includes("Made from Test Rounds Supplier (test)'s itinerary RS 4471 of") && (await history()).includes("Itinerary v1 sent to the customer.") && sent.text.includes("mobile number with its country code") && !sent.html.includes("https://wa.me/"),
+      `${sent.path} ${sent.text.slice(0, 200)}`,
+    );
+
+    // ---- on WhatsApp: the customer needs a mobile number with its country code
+    await col("customers").updateOne({ _id: c._id }, { $set: { phone: "+61 491 570 737", phoneKey: "61491570737" } });
+    const wa = await admin.submit(iPage, FORM, { kind: "itinerary", title: "Agra and Mathura, 5 nights", note: "One more night.", send: "yes", via: "whatsapp" }, "Save");
+    const v2 = (await versions())[1];
+    const href = /href="(https:\/\/wa\.me\/61491570737\?text=[^"]+)"/.exec(wa.html)?.[1] ?? "";
+    const message = decodeURIComponent(unesc(href).split("?text=")[1] ?? "");
+    check(
+      "sent on WhatsApp: it is marked as sent, and Send on WhatsApp opens the customer's number with a message that greets them and carries their private link",
+      wa.text.includes('Itinerary v2 is saved and marked as sent today. Press "Send on WhatsApp" under it: the message is ready.') && v2?.status === "sent" && wa.text.includes("Send on WhatsApp") && message.startsWith("Hi Test, your itinerary from Journeys Unlimited for Agra and Mathura, 5 nights is ready to look at:") && message.includes(`/c/${v2._id}/`) &&
+        (await history()).some((h) => h.startsWith("Itinerary v2 sent to the customer on WhatsApp. It replaces Itinerary v1")),
+      `${wa.text.slice(0, 200)} | ${message.slice(0, 200)}`,
+    );
+
+    // ---- a supplier asked through JU Customers first: the form starts on their file, and saving it answers that request
+    await admin.submit(iPage, 'name="purpose"', { supplierId: supplier._id, purpose: "price", asked: "Price for 4 people, please.", sentOn: plus(-2) });
+    const waiting = await admin.get(iPage);
+    check("while a supplier is being waited for, the form starts on their file (a quote, as a price was asked for) with that supplier chosen", chosen(waiting.html, "supplier_quote") && chosen(waiting.html, supplier._id) && !waiting.html.includes('name="fromRequestId"'), waiting.text.slice(0, 200));
+    await admin.submit(iPage, FORM, { kind: "supplier_quote", supplierId: supplier._id, backOn: plus(-3), note: "x" }, "Save");
+    check("their file can't have arrived before the day they were asked", (await requests())[1].status === "open" && (await requests()).length === 2);
+    const priced = await admin.submit(iPage, FORM, { kind: "supplier_quote", supplierId: supplier._id, backOn: today, ref: "RS-Q-9", file: pdf("Supplier price.pdf") }, "Save");
+    const rs = await requests();
+    check(
+      "their quote answers the request that was waiting (no second one is made), with their reference, and the form is then ready for our quote made from it",
+      rs.length === 2 && rs[1].status === "answered" && !rs[1].unasked && rs[1].backOn === today && rs[1].ref === "RS-Q-9" && rs[1].file?.name === "Supplier-price.pdf" && priced.text.includes("Test Rounds Supplier (test)'s quote RS-Q-9 is saved under Suppliers.") && priced.path.includes(`made=${rs[1]._id}`) && chosen(priced.html, "quote") && chosen(priced.html, rs[1]._id) &&
+        (await history()).includes("Test Rounds Supplier (test) answered with Supplier-price.pdf, their reference RS-Q-9."),
       `${priced.path} ${priced.text.slice(0, 200)} | ${JSON.stringify(rs[1] ?? {}).slice(0, 200)}`,
     );
-    const again = await admin.submit(iPage, 'name="from"', { from: `request:${r._id}`, kind: "itinerary", title: "Agra and Mathura, 5 nights", note: "One more night." });
-    const own = await admin.submit(iPage, 'name="from"', { kind: "itinerary", title: "Agra and Mathura, 5 nights", note: "Our own idea." });
+    const quote = await admin.submit(iPage, FORM, { kind: "quote", fromRequestId: rs[1]._id, title: "Agra and Mathura, 5 nights", note: "With their price.", send: "yes", via: "link" }, "Save");
+    const q = (await versions())[2];
+    check("our quote is made from their quote and goes on to its prices first: it is not sent from this form, whatever is ticked", q?.kind === "quote" && q.status === "draft" && q.fromRequestId === rs[1]._id && quote.path.startsWith(`${iPage}/versions/${q._id}/prices`) && quote.text.includes("Quote v3 is saved. Now set its prices."), `${quote.path} ${quote.text.slice(0, 160)}`);
+    const own = await admin.submit(iPage, FORM, { kind: "itinerary", title: "Agra and Mathura, 6 nights", note: "Our own idea." }, "Save");
     const all = await versions();
-    check(
-      "an answer already recorded can still be picked from the list, and a version can still be our own work; neither makes a new supplier record",
-      again.text.includes("Itinerary v3 is saved, not sent yet.") && !again.text.includes("kept as their answer") && all[2].fromRequestId === r._id && own.text.includes("Itinerary v4 is saved, not sent yet.") && !all[3].fromRequestId && (await requests()).length === 2 && own.html.includes(`value="request:${r._id}"`) && own.text.includes("Test Rounds Supplier (test), received"),
-      `${again.text.slice(0, 160)} | ${own.text.slice(0, 160)}`,
-    );
+    check("a version can still be our own work and saved without sending; it makes no supplier record", own.text.includes("Itinerary v4 is saved, not sent yet.") && all[3].status === "draft" && !all[3].fromRequestId && (await requests()).length === 2, own.text.slice(0, 160));
+
+    // ---- the answer form in the Suppliers box takes their reference too
+    await admin.submit(iPage, 'name="purpose"', { supplierId: supplier._id, purpose: "itinerary", asked: "A sixth night in Mathura?", sentOn: today });
+    const answered = await admin.submit(iPage, 'name="backOn"', { backOn: today, ref: " RS  4480 ", note: "Yes, same hotel." }, "Save their answer");
+    const r3 = (await requests())[2];
+    check("an answer recorded in the Suppliers box keeps their reference as well", r3?.status === "answered" && r3.ref === "RS 4480" && answered.text.includes("Their reference: RS 4480") && (await history()).includes("Test Rounds Supplier (test) answered, their reference RS 4480. Yes, same hotel."), `${JSON.stringify(r3 ?? {}).slice(0, 200)} | ${(await history()).at(-1)}`);
   },
 
   // ------------------------------------------------------------ the website form (/plan-a-trip)

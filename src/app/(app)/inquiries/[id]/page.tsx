@@ -17,6 +17,7 @@ import { customerInquiries, loadInquiry } from "@/lib/inquiries";
 import {
   budgetText, datesText, daysInStage, daysText, FLIGHTS, followUpBucket, followUpText, formatDay, isOpen, KIND, LOST, nights, partyText, SOURCE, STAGE, STAGES, sydneyDay, TRIP_TYPE,
 } from "@/lib/inquiry-rules";
+import { firstName } from "@/lib/link-rules";
 import { nightsText, sortForInquiry } from "@/lib/package-rules";
 import { listPackages } from "@/lib/packages";
 import { waitingOn } from "@/lib/round-rules";
@@ -231,7 +232,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
           </section>
 
           <SupplierRequests inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} requests={rounds.requests} suppliers={suppliers} />
-          <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} suppliers={suppliers} title={i.destinations} links={links} customerEmail={customer.email} emailOn={emailEnabled()} />
+          <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} suppliers={suppliers} title={i.destinations} links={links} customer={{ firstName: firstName(customer.name), email: customer.email, phone }} emailOn={emailEnabled()} madeId={one(sp.made)} sentId={one(sp.sent)} />
 
           <History id={i._id} history={history} team={team} me={user.uid} actions={{ addNote: addNoteAction, noteSeen: inquiryNoteSeenAction }} placeholder="Called, left a message. Wants to add Munnar." />
         </div>

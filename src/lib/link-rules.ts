@@ -36,6 +36,10 @@ export function linkState(v: Pick<VersionDoc, "status" | "sentOn" | "linkSalt">,
 /** What a customer calls it: "quote" or "itinerary". */
 export const customerWord = (kind: VersionDoc["kind"]) => (kind === "quote" ? "quote" : "itinerary");
 
+/** The message that opens in WhatsApp with the customer's private link, ready for staff to send. It says what the email says. */
+export const whatsappMessage = (o: { firstName: string; word: "quote" | "itinerary"; title: string; url: string; lastDay: string }) =>
+  `Hi ${o.firstName || "there"}, your ${o.word} from Journeys Unlimited for ${o.title} is ready to look at:\n${o.url}\nOn the page you can open it, then accept it or tell us what you would like changed. The link is private to you and works until ${o.lastDay}.`;
+
 /** A first name to greet someone by, from the name on their record. */
 export function firstName(name: string): string {
   const first = name.trim().split(/\s+/)[0] ?? "";

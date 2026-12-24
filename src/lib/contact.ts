@@ -64,4 +64,4 @@ export function normalisePhone(raw: string): Phone | null {
 export const normaliseEmail = (raw: string) => raw.trim().toLowerCase();
 
 /** A link that opens a WhatsApp chat with this phone. Only for numbers with a known country code. */
-export const whatsappLink = (p: { key: string; display: string }) => (p.display.startsWith("+") ? `https://wa.me/${p.key}` : null);
+export const whatsappLink = (p: { key: string; display: string }, text?: string) => (p.display.startsWith("+") ? `https://wa.me/${p.key}${text ? `?text=${encodeURIComponent(text)}` : ""}` : null);

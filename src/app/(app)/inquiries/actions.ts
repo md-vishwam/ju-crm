@@ -8,8 +8,8 @@ import { CrmError, CustomerInput, contactOf, createCustomer, findByContact } fro
 import { createInquiry, FollowUpInput, InquiryInput, inquiryCounts, recordPackagesSent, setFollowUp, setStage, updateInquiry } from "@/lib/inquiries";
 import { sydneyDay } from "@/lib/inquiry-rules";
 import { readPrices, type RawOption } from "@/lib/quote-rules";
-import { addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, CustomerAnswerInput, discardVersion, emailVersion, EmailVersionInput, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, VersionInput } from "@/lib/rounds";
-import { versionName } from "@/lib/round-rules";
+import { addSupplierFile, addSupplierRequest, addVersion, answerSupplierRequest, cancelSupplierRequest, canSendBy, CustomerAnswerInput, discardVersion, emailVersion, EmailVersionInput, markVersionSent, recordCustomerAnswer, RequestInput, setQuotePrices, SupplierAnswerInput, SupplierFileInput, VersionInput } from "@/lib/rounds";
+import { ADD_KINDS, isSupplierKind, SEND_VIA, supplierFileName, versionName } from "@/lib/round-rules";
 import { addNote, addTask, completeTask, handOver, HandoverInput, markNoteSeen, TaskInput } from "@/lib/team";
 import { startTrip, StartTripInput } from "@/lib/trips";
 import { uploaded } from "@/lib/uploads";
@@ -228,7 +228,7 @@ export async function supplierAnswerAction(f: FormData) {
   return run(
     f,
     async (inquiryId) => {
-      const input = SupplierAnswerInput.parse({ backOn: str(f, "backOn"), note: str(f, "note") });
+      const input = SupplierAnswerInput.parse({ backOn: str(f, "backOn"), note: str(f, "note"), ref: str(f, "ref") });
       const name = await answerSupplierRequest(user, inquiryId, itemId(f, "requestId"), input, uploaded(f.get("file")), sydneyDay(new Date()));
       return `${name}'s answer is saved. Your move.`;
     },
@@ -241,38 +241,81 @@ export async function cancelRequestAction(f: FormData) {
   return run(f, async (inquiryId) => `The request to ${await cancelSupplierRequest(user, inquiryId, itemId(f, "requestId"))} is cancelled.`, "suppliers");
 }
 
-export async function addVersionAction(f: FormData) {
+export interface AddFileState {
+  /** Goes up with every answer, so the form shows what was typed again. */
+  n: number;
+  error?: string;
+  /** What was typed, given back when the form is refused. A chosen file can't be given back: the browser forgets it. */
+  values?: Record<string, string>;
+}
+
+const ADD_FIELDS = ["kind", "supplierId", "backOn", "ref", "fromRequestId", "title", "note", "send", "via", "message"] as const;
+
+/**
+ * The one form that adds an itinerary or a quote to an inquiry: a file a supplier sent (kept under
+ * Suppliers, never shown to the customer) or ours for the customer (a version). One file each time.
+ * Ours can be sent straight away: by email from here, or marked as sent with its link ready for
+ * WhatsApp or to copy. A quote goes on to its prices first. When the form is refused, nothing is
+ * saved and what was typed is given back.
+ */
+export async function addFileAction(prev: AddFileState, f: FormData): Promise<AddFileState> {
   const user = await requireUser();
-  // A quote is not finished until it has prices, so saving one goes on to the prices page.
-  let pricesPage = "";
-  return run(
-    f,
-    async (inquiryId) => {
-      // "Who it came from" is one list: nothing, an answer already recorded, or a supplier whose file is in hand now.
-      const from = str(f, "from");
-      const input = VersionInput.parse({
-        kind: str(f, "kind"),
-        title: str(f, "title"),
-        note: str(f, "note"),
-        fromRequestId: from.startsWith("request:") ? from.slice("request:".length) : "",
-        fromSupplierId: from.startsWith("supplier:") ? from.slice("supplier:".length) : "",
-        supplierBackOn: str(f, "supplierBackOn"),
-      });
-      const today = sydneyDay(new Date());
-      const version = await addVersion(user, inquiryId, input, uploaded(f.get("file")), { file: uploaded(f.get("supplierFile")), today });
-      const theirs = input.fromSupplierId ? " The supplier's file is kept as their answer under Suppliers." : "";
+  const values = Object.fromEntries(ADD_FIELDS.map((k) => [k, str(f, k)]));
+  const back = (error: string): AddFileState => ({ n: prev.n + 1, error, values });
+  const parsedId = z.string().regex(/^[0-9a-f]{24}$/).safeParse(str(f, "id"));
+  if (!parsedId.success) return back("This page is out of date. Reload it and try again.");
+  const inquiryId = parsedId.data;
+  const kind = z.enum(ADD_KINDS).safeParse(values.kind);
+  if (!kind.success) return back("Say what it is: a supplier's itinerary or quote, or ours.");
+  const today = sydneyDay(new Date());
+  const file = uploaded(f.get("file"));
+  const page = `/inquiries/${inquiryId}`;
+  let goTo: string;
+  try {
+    if (isSupplierKind(kind.data)) {
+      const input = SupplierFileInput.parse({ supplierId: values.supplierId, kind: kind.data === "supplier_quote" ? "quote" : "itinerary", backOn: values.backOn, title: values.title, ref: values.ref, note: values.note });
+      const saved = await addSupplierFile(user, inquiryId, input, file, today);
+      // Back on the page, the form is open again on our own file, made from this one.
+      const note = `${supplierFileName({ supplierName: saved.supplierName, purpose: saved.purpose, ref: input.ref })} is saved under Suppliers. To add your own version of it, the form below is ready.`;
+      goTo = `${page}?note=${encodeURIComponent(note)}&made=${saved.requestId}#versions`;
+    } else {
+      const input = VersionInput.parse({ kind: kind.data, title: values.title, note: values.note, fromRequestId: values.fromRequestId });
+      // A quote is not finished until it has prices, so it is sent from its prices page or from the inquiry afterwards.
+      const sending = input.kind === "itinerary" && values.send === "yes";
+      const via = sending ? z.enum(SEND_VIA, "Say how you will send it: by email, on WhatsApp, or by copying the link.").parse(values.via) : undefined;
+      // Whether it can go that way is checked first, so nothing is saved when it can't.
+      const to = via ? await canSendBy(inquiryId, via) : {};
+      const message = via === "email" ? EmailVersionInput.shape.message.parse(values.message) : undefined;
+      const version = await addVersion(user, inquiryId, input, file);
+      const name = versionName(version);
+      let note = `${name} is saved, not sent yet.`;
+      let problem = "";
       if (version.kind === "quote") {
-        pricesPage = `/inquiries/${inquiryId}/versions/${version._id}/prices`;
-        return `${versionName(version)} is saved. Now set its prices.${theirs}`;
+        goTo = `${page}/versions/${version._id}/prices?note=${encodeURIComponent(`${name} is saved. Now set its prices.`)}`;
+      } else {
+        // From here the version is saved: a problem with sending is told on the page, not by refusing the form.
+        try {
+          if (via === "email" && to.email) {
+            await emailVersion(user, inquiryId, version._id, { to: to.email, message }, today);
+            note = `${name} is saved and emailed to ${to.email}.`;
+          } else if (via) {
+            await markVersionSent(user, inquiryId, version._id, today, today, via);
+            note = via === "whatsapp" ? `${name} is saved and marked as sent today. Press "Send on WhatsApp" under it: the message is ready.` : `${name} is saved and marked as sent today. Copy its link below and send it to the customer.`;
+          }
+        } catch (e) {
+          if (!(e instanceof CrmError)) throw e;
+          problem = `${name} is saved, but it has not been sent. ${e.message}`;
+        }
+        goTo = `${page}?${problem ? `error=${encodeURIComponent(problem)}` : `note=${encodeURIComponent(note)}`}${via && !problem ? `&sent=${version._id}#send` : "#versions"}`;
       }
-      // "Save and mark as sent today" does both steps.
-      if (str(f, "then") !== "sent") return `${versionName(version)} is saved, not sent yet.${theirs}`;
-      await markVersionSent(user, inquiryId, version._id, today, today);
-      return `${versionName(version)} is saved and marked as sent today.${theirs}`;
-    },
-    "versions",
-    () => pricesPage,
-  );
+    }
+  } catch (e) {
+    if (e instanceof CrmError) return back(e.message);
+    if (e instanceof z.ZodError) return back(firstIssue(e));
+    throw e;
+  }
+  revalidatePath("/inquiries");
+  redirect(goTo);
 }
 
 export async function versionSentAction(f: FormData) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerWord, firstName, linkLastDay, linkState } from "./link-rules";
+import { customerWord, firstName, linkLastDay, linkState, whatsappMessage } from "./link-rules";
 
 describe("linkLastDay", () => {
   it("is 30 days after the day it was sent", () => {
@@ -36,6 +36,10 @@ describe("words for the customer", () => {
   it("calls the version what the customer would", () => {
     expect(customerWord("quote")).toBe("quote");
     expect(customerWord("itinerary")).toBe("itinerary");
+    const msg = whatsappMessage({ firstName: "Priya", word: "itinerary", title: "Kerala, 12 nights", url: "https://customers.example/c/1/abc", lastDay: "23 Jan 2027" });
+    expect(msg.startsWith("Hi Priya, your itinerary from Journeys Unlimited for Kerala, 12 nights is ready to look at:\nhttps://customers.example/c/1/abc\n")).toBe(true);
+    expect(msg).toContain("works until 23 Jan 2027");
+    expect(whatsappMessage({ firstName: "", word: "quote", title: "x", url: "u", lastDay: "d" }).startsWith("Hi there, your quote")).toBe(true);
   });
   it("greets by first name, but not by a title alone", () => {
     expect(firstName("Priya Sharma")).toBe("Priya");

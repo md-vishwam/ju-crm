@@ -388,10 +388,14 @@ export interface SupplierRequestDoc {
   sentOn: string;
   status: "open" | "answered" | "cancelled";
   /**
-   * True when their file was recorded straight away with a version, without a request made through
-   * JU Customers first: it reads as "sent" and "received", not "asked" and "answered".
+   * True when their file was added without a request made through JU Customers first: it reads as
+   * "sent" and "received", not "asked" and "answered".
    */
   unasked?: boolean;
+  /** What their file is called, in a few words. */
+  title?: string;
+  /** The supplier's own reference for this itinerary or quote, so it is clear which document is meant. */
+  ref?: string;
   /** The day their answer came back. */
   backOn?: string;
   /** Their itinerary or quote, as they sent it. */

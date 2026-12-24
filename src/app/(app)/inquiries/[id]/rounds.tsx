@@ -1,12 +1,14 @@
 import Link from "next/link";
-import { FromSupplier } from "./from-supplier";
-import { addVersionAction, askSupplierAction, cancelRequestAction, customerAnswerAction, discardVersionAction, emailVersionAction, supplierAnswerAction, versionSentAction } from "../actions";
+import { AddFileForm } from "./add-file-form";
+import { askSupplierAction, cancelRequestAction, customerAnswerAction, discardVersionAction, emailVersionAction, supplierAnswerAction, versionSentAction } from "../actions";
 import { CopyField } from "@/components/copy-field";
 import { PendingButton } from "@/components/pending-button";
 import { FILE_ACCEPT, FILE_KIND, fileSizeText, opensInBrowser } from "@/lib/file-types";
 import { formatDay } from "@/lib/inquiry-rules";
 import { costLine, optionLine } from "@/lib/quote-rules";
-import { PURPOSE, REQUEST_STATUS, requestLine, usualKind, usualPurpose, VERSION_KIND_HINT, VERSION_STATUS, versionLine, versionName } from "@/lib/round-rules";
+import { whatsappLink } from "@/lib/contact";
+import { customerWord, whatsappMessage } from "@/lib/link-rules";
+import { PURPOSE, REQUEST_STATUS, requestLine, supplierFileName, usualAddKind, usualPurpose, VERSION_STATUS, versionLine, versionName } from "@/lib/round-rules";
 import type { InquiryStage, StoredFile, SupplierDoc, SupplierRequestDoc, VersionDoc } from "@/lib/types";
 
 const FILE_INPUT = "field file:mr-3 file:rounded-md file:border-0 file:bg-navy/10 file:px-3 file:py-1 file:text-sm file:font-semibold file:text-navy";
@@ -57,7 +59,7 @@ export function SupplierRequests({ inquiryId, open, stage, today, filesEnabled, 
   return (
     <section id="suppliers" className="order-1 min-w-0 scroll-mt-4 rounded-2xl border border-line bg-card p-5 lg:order-none">
       <h2 className="font-display text-xl text-navy">Suppliers</h2>
-      <p className="mt-1 text-xs text-muted">What you asked each supplier, and what came back.</p>
+      <p className="mt-1 text-xs text-muted">What you asked each supplier, and what they sent. The customer never sees these.</p>
       {requests.length === 0 ? (
         <p className="mt-2 text-sm text-muted">Nothing asked yet.</p>
       ) : (
@@ -69,11 +71,12 @@ export function SupplierRequests({ inquiryId, open, stage, today, filesEnabled, 
                   {r.supplierName}
                 </Link>
                 <span className="text-muted">
-                  {r.unasked ? "sent" : "asked for"} {r.purpose === "price" ? "a price" : "an itinerary"}
+                  {r.unasked ? `sent ${r.purpose === "price" ? "a quote" : "an itinerary"}` : `asked for ${r.purpose === "price" ? "a price" : "an itinerary"}`}
                 </span>
                 <span className={`pill ${REQUEST_STATUS[r.status].className}`}>{REQUEST_STATUS[r.status].label}</span>
               </div>
               <p className="text-xs text-muted">{requestLine(r, today)}</p>
+              {(r.title || r.ref) && <p className="text-sm">{[r.title, r.ref ? `Their reference: ${r.ref}` : ""].filter(Boolean).join(" · ")}</p>}
               {r.asked && <p className="whitespace-pre-line text-sm">You asked: {r.asked}</p>}
               {r.answerNote && <p className="whitespace-pre-line text-sm">Came back: {r.answerNote}</p>}
               {r.file && <FileLinks href={`/inquiries/${inquiryId}/requests/${r._id}/file`} file={r.file} />}
@@ -88,6 +91,10 @@ export function SupplierRequests({ inquiryId, open, stage, today, filesEnabled, 
                       <input className="field max-w-xs" type="date" name="backOn" defaultValue={today} min={r.sentOn} max={today} required />
                     </label>
                     <FileField label="Their file" enabled={filesEnabled} />
+                    <label className="flex flex-col gap-1 text-sm font-medium">
+                      Their reference (optional)
+                      <input className="field max-w-xs" name="ref" maxLength={60} autoComplete="off" placeholder="TD-4471" />
+                    </label>
                     <label className="flex flex-col gap-1 text-sm font-medium">
                       What came back, in a line or two
                       <textarea className="field" name="note" rows={2} maxLength={2000} placeholder="Two hotel options, price for 4 people." />
@@ -164,6 +171,15 @@ export function SupplierRequests({ inquiryId, open, stage, today, filesEnabled, 
             </form>
           </details>
         ))}
+      {open && suppliers.length > 0 && (
+        <p className="mt-3 text-xs text-muted">
+          Already have a file from a supplier?{" "}
+          <a href="#versions" className="text-navy underline">
+            Add it with &quot;Add an itinerary or quote&quot;
+          </a>{" "}
+          below, as a Supplier itinerary or Supplier quote.
+        </p>
+      )}
     </section>
   );
 }
@@ -204,26 +220,42 @@ export interface StaffLink {
 
 /** Each itinerary or quote made for the customer, newest first, and what they said about it. */
 export function CustomerVersions({
-  inquiryId, open, stage, today, filesEnabled, versions, requests, suppliers, title, links, customerEmail, emailOn,
+  inquiryId, open, stage, today, filesEnabled, versions, requests, suppliers, title, links, customer, emailOn, madeId, sentId,
 }: Common & {
   versions: VersionDoc[];
   requests: SupplierRequestDoc[];
-  /** The suppliers on the list, for a file one of them sent that is in hand now. */
+  /** The suppliers on the list, to say which one sent a file. */
   suppliers: SupplierDoc[];
   /** Offered as the title of the first version. */
   title: string;
   /** The customer's private link for each version that is with them. */
   links: Record<string, StaffLink | null | undefined>;
-  customerEmail?: string;
+  /** Who the link goes to: their first name for the message, their email, and their number when WhatsApp can be opened for it. */
+  customer: { firstName: string; email?: string; phone?: { key: string; display: string } | null };
   /** False where the site has no email key yet. */
   emailOn: boolean;
+  /** A supplier's file saved a moment ago: the add form opens ready for our version of it. */
+  madeId?: string;
+  /** A version sent a moment ago: its link is picked out. */
+  sentId?: string;
 }) {
   const answered = requests.filter((r) => r.status === "answered");
   const madeFrom = (id: string | undefined) => {
     const r = id ? requests.find((x) => x._id === id) : undefined;
-    return r ? `Made from ${r.supplierName}'s ${r.unasked ? "file" : "answer"}${r.backOn ? ` of ${formatDay(r.backOn)}` : ""}` : null;
+    return r ? `Made from ${supplierFileName(r)}${r.backOn ? ` of ${formatDay(r.backOn)}` : ""}` : null;
   };
   const latest = versions.find((v) => v.status !== "discarded");
+  const canWhatsApp = !!customer.phone && !!whatsappLink(customer.phone);
+  // What the add form starts on: our version of the supplier's file just saved, or the supplier's file being waited for, or ours.
+  const made = answered.find((r) => r._id === madeId);
+  const usual = usualAddKind(stage, requests);
+  const start = {
+    kind: made ? (made.purpose === "price" ? ("quote" as const) : ("itinerary" as const)) : usual.kind,
+    supplierId: suppliers.some((s) => s._id === usual.supplierId) ? usual.supplierId! : "",
+    fromRequestId: made?._id ?? "",
+    title: latest?.title ?? made?.title ?? title,
+    open: !!made || (versions.length === 0 && answered.length > 0),
+  };
   return (
     <section id="versions" className="order-1 min-w-0 scroll-mt-4 rounded-2xl border border-line bg-card p-5 lg:order-none">
       <h2 className="font-display text-xl text-navy">Versions for the customer</h2>
@@ -292,18 +324,33 @@ export function CustomerVersions({
                 </div>
               )}
               {open && v.status === "sent" && links[v._id]?.live && (
-                <div className="mt-1 flex flex-col gap-2 rounded-xl border border-line p-3">
+                <div id={v._id === sentId ? "send" : undefined} className={`mt-1 flex scroll-mt-4 flex-col gap-2 rounded-xl border p-3 ${v._id === sentId ? "border-navy bg-navy/5" : "border-line"}`}>
                   <p className="text-sm font-medium">The customer&apos;s private link</p>
                   <CopyField value={links[v._id]!.url} label={`The customer's link for ${versionName(v)}`} />
                   <p className="text-xs text-muted">
                     Send it by WhatsApp or email. They open the file there and can accept{v.kind === "quote" && (v.options?.length ?? 0) > 1 ? " an option" : ""} or ask for changes. It works until {links[v._id]!.lastDay}, or until they answer.
                     {v.sentTo ? ` Emailed to ${v.sentTo}.` : ""}
                   </p>
-                  <EmailLink inquiryId={inquiryId} versionId={v._id} to={v.sentTo ?? customerEmail} button={v.sentTo ? "Email the link again" : "Email the link"} emailOn={emailOn} />
+                  {canWhatsApp ? (
+                    <div>
+                      <a
+                        href={whatsappLink(customer.phone!, whatsappMessage({ firstName: customer.firstName, word: customerWord(v.kind), title: v.title, url: links[v._id]!.url, lastDay: links[v._id]!.lastDay }))!}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-line"
+                      >
+                        Send on WhatsApp
+                      </a>
+                      <span className="mt-1 block text-xs text-muted">Opens WhatsApp on {customer.phone!.display} with the message and link ready. You press send there.</span>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted">To send it on WhatsApp from here, the customer needs a mobile number with its country code (+61…) on their page.</p>
+                  )}
+                  <EmailLink inquiryId={inquiryId} versionId={v._id} to={v.sentTo ?? customer.email} button={v.sentTo ? "Email the link again" : "Email the link"} emailOn={emailOn} />
                 </div>
               )}
               {open && v.status === "draft" && (v.kind === "itinerary" || (v.options?.length ?? 0) > 0) && emailOn && (
-                <EmailLink inquiryId={inquiryId} versionId={v._id} to={customerEmail} button="Email it and mark as sent today" emailOn />
+                <EmailLink inquiryId={inquiryId} versionId={v._id} to={customer.email} button="Email it and mark as sent today" emailOn />
               )}
               {open && v.status === "sent" && (
                 <details className="mt-1">
@@ -354,49 +401,18 @@ export function CustomerVersions({
         </ul>
       )}
       {open && (
-        <details className="mt-4 border-t border-line pt-3" open={versions.length === 0 && answered.length > 0}>
-          <summary className="cursor-pointer text-sm font-semibold text-navy">Add a version</summary>
-          <form action={addVersionAction} className="mt-3 flex flex-col gap-3">
-            <input type="hidden" name="id" value={inquiryId} />
-            <p className="text-xs text-muted">Both files in one go: what the supplier sent, and the Journeys Unlimited file you made from it. They are kept as two records, so each can also be added on its own day. Send the file to the customer yourself for now.</p>
-            <FromSupplier
-              answered={answered.map((r) => ({ id: r._id, label: `${r.supplierName}, ${r.unasked ? "received" : "answered"} ${r.backOn ? formatDay(r.backOn) : ""}` }))}
-              suppliers={suppliers.map((s) => ({ id: s._id, name: s.name }))}
-              today={today}
-              filesEnabled={filesEnabled}
-              fileInputClass={FILE_INPUT}
-              accept={FILE_ACCEPT}
-            />
-            <h3 className="border-t border-line pt-3 font-display text-lg text-navy">2. For the customer</h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
-                What it is
-                <select className="field" name="kind" defaultValue={usualKind(stage)}>
-                  <option value="itinerary">{VERSION_KIND_HINT.itinerary}</option>
-                  <option value="quote">{VERSION_KIND_HINT.quote}</option>
-                </select>
-              </label>
-              <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
-                Title
-                <input className="field" name="title" defaultValue={latest?.title ?? title} maxLength={160} required />
-              </label>
-            </div>
-            <FileField label="The file you will send to the customer" enabled={filesEnabled} />
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              What is in it, or what changed
-              <textarea className="field" name="note" rows={2} maxLength={2000} placeholder="Option 2 hotels, Kochi shortened to 3 nights." />
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <PendingButton pendingLabel="Saving…" className="btn-line">
-                Save, not sent yet
-              </PendingButton>
-              <PendingButton pendingLabel="Saving…" className="btn" name="then" value="sent">
-                Save and mark as sent today
-              </PendingButton>
-            </div>
-            <p className="text-xs text-muted">A quote goes on to its prices first, whichever button you press.</p>
-          </form>
-        </details>
+        <AddFileForm
+          // Made afresh whenever something was added, so it starts on what comes next.
+          key={`${start.kind}:${start.fromRequestId}:${requests.length}:${versions.length}`}
+          inquiryId={inquiryId}
+          today={today}
+          filesEnabled={filesEnabled}
+          accept={FILE_ACCEPT}
+          suppliers={suppliers.map((s) => ({ id: s._id, name: s.name }))}
+          recorded={answered.map((r) => ({ id: r._id, label: `${supplierFileName(r)}${r.title ? `: ${r.title}` : ""}, received ${r.backOn ? formatDay(r.backOn) : ""}` }))}
+          start={start}
+          customer={{ email: emailOn ? customer.email : undefined, whatsapp: canWhatsApp }}
+        />
       )}
     </section>
   );

@@ -26,6 +26,8 @@ for (const f of ["crm.env.local", ".env.local", ".env"]) if (existsSync(f)) proc
 const BASE = (process.env.FLOW_TEST_URL || "http://localhost:3100").replace(/\/+$/, "");
 const ADMIN = "test-admin@example.invalid";
 const EMAIL = "test-browser@example.invalid";
+// A mobile number set aside for tests: it belongs to nobody. With its country code, so WhatsApp can be opened for it.
+const PHONE = "+61 491 571 266";
 const SUPPLIER = "Browser Check Supplier (test)";
 const STATE_FILE = path.resolve(".data/flow-test-state.json");
 const SHOTS = path.resolve(process.env.BROWSER_SHOTS || ".data/shots");
@@ -92,6 +94,7 @@ try {
   await page.fill('input[name="firstName"]', "Test");
   await page.fill('input[name="lastName"]', "Browser Example");
   await page.fill('input[name="email"]', EMAIL);
+  await page.fill('input[name="phone"]', PHONE);
   await page.fill('input[name="destinations"]', "Ladakh (browser test)");
   await page.fill('input[name="dateFrom"]', day(10));
   await page.fill('input[name="dateTo"]', day(18));
@@ -133,37 +136,78 @@ try {
   t = await text();
   check("a new inquiry starts as New, and offers Won: start the trip", t.includes("New") && t.includes("Won: start the trip") && (await inquiry()).stage === "new" && (await fits()), t.slice(0, 300));
 
-  // ---- Add a version: the supplier's file and the customer's file, in one go
-  await page.locator("summary", { hasText: "Add a version" }).click();
-  const version = page.locator("form", { has: page.locator('select[name="from"]') });
-  const before = await version.locator('input[name="supplierFile"]').count();
-  await version.locator('select[name="from"]').selectOption(`supplier:${supplierId}`);
-  await version.locator('input[name="supplierFile"]').waitFor({ timeout: 10000 });
-  t = await text();
+  // ---- Add an itinerary or quote: one form, one file each time, and the fields follow what it is
+  const emailOff = (await (await fetch(`${BASE}/api/health`)).json()).email === "off";
+  await page.locator("summary", { hasText: "Add an itinerary or quote" }).click();
+  const add = page.locator("form", { has: page.locator('select[name="kind"]') });
+  const has = (sel) => add.locator(sel).count();
+  const kinds = (await add.locator('select[name="kind"] option').allTextContents()).join(" | ");
+  const ours = [await add.locator('select[name="kind"]').inputValue(), await has('select[name="fromRequestId"]'), await has('input[name="send"]'), await has('select[name="supplierId"]'), await has('input[name="ref"]')].join();
+  await add.locator('select[name="kind"]').selectOption("supplier_itinerary");
+  await add.locator('select[name="supplierId"]').waitFor({ timeout: 10000 });
+  const theirs = [await has('select[name="fromRequestId"]'), await has('input[name="send"]'), await has('select[name="supplierId"]'), await has('input[name="ref"]'), await add.locator('input[name="backOn"]').inputValue()].join();
   check(
-    "Add a version has two parts; choosing a supplier shows the box for the file they sent and the day it came back",
-    before === 0 && t.includes("1. From the supplier (optional)") && t.includes("2. For the customer") && t.includes(`The file ${SUPPLIER} sent`) && t.includes("The day it came back") && t.includes("The file you will send to the customer") && (await version.locator('input[name="supplierBackOn"]').inputValue()) === today,
-    t.slice(t.indexOf("1. From the supplier"), t.indexOf("1. From the supplier") + 500),
+    "one form offers a supplier's itinerary or quote, or ours; ours has Made from and the send box, a supplier's has which supplier, the day it arrived and their reference instead",
+    kinds === "Supplier itinerary | Supplier quote | Our itinerary (no prices) | Our quote (with prices)" && ours === "itinerary,1,1,0,0" && theirs === `0,0,1,1,${today}`,
+    `${kinds} || ours ${ours} || theirs ${theirs}`,
   );
-  await version.locator('input[name="supplierFile"]').setInputFiles(pdf("Supplier Bhutan plan.pdf"));
-  await version.locator('input[name="file"]').setInputFiles(pdf("JU Bhutan itinerary.pdf"));
-  await version.locator('textarea[name="note"]').fill("Our version of their plan, with a day added in Paro.");
-  check("the inquiry page with that form open fits a phone", await fits());
-  await shot("03-phone-add-version");
-  await version.getByRole("button", { name: "Save and mark as sent today" }).click();
-  await page.getByText("is saved and marked as sent today").first().waitFor({ timeout: 30000 });
+  await add.locator('select[name="supplierId"]').selectOption(supplierId);
+  await add.locator('input[name="title"]').fill("Bhutan 10 nights, their plan");
+  await add.locator('input[name="ref"]').fill("BC-2207");
+  await add.locator('textarea[name="note"]').fill("Paro, Thimphu and Punakha.");
+  await add.locator('input[name="file"]').setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("plain text, not a file we keep") });
+  await add.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("alert").filter({ hasText: "notes.txt can't be used." }).waitFor({ timeout: 30000 });
+  const keptAdd = [await add.locator('select[name="kind"]').inputValue(), await add.locator('select[name="supplierId"]').inputValue(), await add.locator('input[name="title"]').inputValue(), await add.locator('input[name="ref"]').inputValue(), await add.locator('textarea[name="note"]').inputValue()].join(" | ");
+  check(
+    "a file that is not a kind we keep is refused: nothing is saved, the form stays open, says so, and keeps what was typed",
+    keptAdd === `supplier_itinerary | ${supplierId} | Bhutan 10 nights, their plan | BC-2207 | Paro, Thimphu and Punakha.` && (await col("supplier_requests").countDocuments({ inquiryId: iId })) === 0 && (await text()).includes("Nothing was saved.") && (await fits()),
+    keptAdd,
+  );
+  await shot("03-phone-add-supplier-file");
+  await add.locator('input[name="file"]').setInputFiles(pdf("Supplier Bhutan plan.pdf"));
+  await Promise.all([opened(/made=[a-f0-9]{24}/), add.getByRole("button", { name: "Save" }).click()]);
+  await page.getByText("is saved under Suppliers").first().waitFor({ timeout: 30000 });
   t = await text();
   const request = await col("supplier_requests").findOne({ inquiryId: iId });
-  const made = await col("versions").findOne({ inquiryId: iId });
   check(
-    "saving keeps both: the supplier's file as their answer (not asked for here) and the version made from it, sent",
-    request?.status === "answered" && request.unasked === true && request.file?.name === "Supplier-Bhutan-plan.pdf" && made?.fromRequestId === request._id && made.status === "sent" && made.file?.name === "JU-Bhutan-itinerary.pdf" &&
-      t.includes(`${SUPPLIER} sent an itinerary`) && t.includes("recorded with a version, not asked for here") && t.includes(`Made from ${SUPPLIER}'s file`) && t.includes("With customer") && (await fits()),
-    `${JSON.stringify(request ?? {}).slice(0, 250)} | ${t.slice(0, 300)}`,
+    "the supplier's itinerary is kept under Suppliers with its title and their reference, as sent without being asked for here, and the inquiry is no longer New",
+    request?.status === "answered" && request.unasked === true && request.title === "Bhutan 10 nights, their plan" && request.ref === "BC-2207" && request.file?.name === "Supplier-Bhutan-plan.pdf" && t.includes(`${SUPPLIER}'s itinerary BC-2207 is saved under Suppliers.`) && t.includes("not asked for here") && t.includes("Their reference: BC-2207") &&
+      (await inquiry()).stage === "in_discussion" && (await col("versions").countDocuments({ inquiryId: iId })) === 0,
+    `${JSON.stringify(request ?? {}).slice(0, 250)} | ${t.slice(0, 200)}`,
   );
-  await shot("04-phone-inquiry-with-version");
-  await page.locator("summary", { hasText: "Add a version" }).click();
-  check("the answer just recorded is now offered in the list, so the next version can be made from it without uploading it again", (await page.locator(`select[name="from"] option[value="request:${request?._id}"]`).count()) === 1);
+  const next = [await add.isVisible(), await add.locator('select[name="kind"]').inputValue(), await add.locator('select[name="fromRequestId"]').inputValue()].join();
+  check("straight after, the form is open on our itinerary with Made from set to that file, so it reads as one flow", next === `true,itinerary,${request?._id}`, next);
+  await add.locator('input[name="title"]').fill("Bhutan, 10 nights");
+  await add.locator('input[name="file"]').setInputFiles(pdf("JU Bhutan itinerary.pdf"));
+  await add.locator('textarea[name="note"]').fill("Our version of their plan, with a day added in Paro.");
+  const waysBefore = await has('input[name="via"]');
+  await add.getByLabel("Send this to the customer now").check();
+  await add.locator('input[name="via"][value="link"]').waitFor({ timeout: 10000 });
+  await add.getByRole("button", { name: "Save and send" }).click();
+  await page.waitForTimeout(800);
+  t = await text();
+  check(
+    "ticking send shows the three ways (email, WhatsApp, copy the link), greys out one that can't be used, and the browser will not send the form until one is chosen",
+    waysBefore === 0 && (await has('input[name="via"]')) === 3 && (await add.locator('input[name="via"][value="email"]').isDisabled()) === emailOff && (await add.locator('input[name="via"][value="whatsapp"]').isEnabled()) && (await add.locator('input[name="via"][value="link"]').evaluate((el) => el.validity.valueMissing)) &&
+      (await col("versions").countDocuments({ inquiryId: iId })) === 0 && t.includes("I will copy the link and send it myself") && (await fits()),
+    t.slice(t.indexOf("Send this to the customer now"), t.indexOf("Send this to the customer now") + 500),
+  );
+  await shot("04-phone-add-our-itinerary");
+  await add.locator('input[name="via"][value="whatsapp"]').check();
+  await Promise.all([opened(/sent=[a-f0-9]{24}/), add.getByRole("button", { name: "Save and send" }).click()]);
+  await page.getByText("is saved and marked as sent today").first().waitFor({ timeout: 30000 });
+  t = await text();
+  const made = await col("versions").findOne({ inquiryId: iId });
+  const waHref = (await page.locator("#send a", { hasText: "Send on WhatsApp" }).getAttribute("href")) ?? "";
+  const waText = decodeURIComponent(waHref.split("?text=")[1] ?? "");
+  check(
+    "one save sends it: the version is made from the supplier's file, marked as sent, and its link is picked out with Copy and Send on WhatsApp, which carries a greeting and the customer's link to their number",
+    made?.status === "sent" && made.fromRequestId === request._id && made.file?.name === "JU-Bhutan-itinerary.pdf" && t.includes(`Made from ${SUPPLIER}'s itinerary BC-2207`) && t.includes("With customer") && waHref.startsWith("https://wa.me/61491571266?text=") && waText.startsWith("Hi Test, your itinerary from Journeys Unlimited for Bhutan, 10 nights") && waText.includes(`/c/${made._id}/`) &&
+      (await page.locator("#send").getByRole("button", { name: /copy/i }).count()) >= 1 && (await fits()),
+    `${waHref.slice(0, 120)} | ${waText.slice(0, 200)} | ${t.slice(0, 200)}`,
+  );
+  await shot("05-phone-sent-link");
 
   // ---- Won, undone because it was a mistake, then Won again
   const startTrip = async (from, to) => {
@@ -180,7 +224,7 @@ try {
   t = await text();
   check("Won opens the new trip: In progress, with its number and where it came from, and it offers to undo a mistake", mistake?.inquiryId === iId && t.includes(mistake.tripNo) && t.includes("In progress") && t.includes("Started by mistake?") && (await inquiry()).stage === "won" && (await fits()), t.slice(0, 400));
   await page.locator("summary", { hasText: "Started by mistake?" }).click();
-  await shot("05-phone-trip-undo");
+  await shot("05b-phone-trip-undo");
   check("the trip page with the undo open fits a phone", await fits());
   await Promise.all([opened(inquiryUrlRe), page.getByRole("button", { name: "Undo: back to an inquiry" }).click()]);
   t = await text();
@@ -195,7 +239,7 @@ try {
   check("starting it again gives the same trip number back", trip.tripNo === mistake.tripNo, `${trip.tripNo} after ${mistake.tripNo}`);
   await go(iPath);
   t = await text();
-  check("the inquiry is Won, points to its trip, and has nothing left to press but notes", t.includes(`This inquiry became trip ${trip.tripNo}`) && !t.includes("Won: start the trip") && !t.includes("Add a version") && (await page.locator('a[href$="/edit"]').count()) === 0 && (await fits()), t.slice(0, 400));
+  check("the inquiry is Won, points to its trip, and has nothing left to press but notes", t.includes(`This inquiry became trip ${trip.tripNo}`) && !t.includes("Won: start the trip") && !t.includes("Add an itinerary or quote") && (await page.locator('a[href$="/edit"]').count()) === 0 && (await fits()), t.slice(0, 400));
 
   // ---- the trip's edit form keeps what was typed when it is refused
   await go(`${tripPath}/edit`);
@@ -315,15 +359,19 @@ try {
   const d = await desk.newPage();
   d.on("console", (m) => m.type() === "error" && problems.push(`console (desktop): ${m.text().slice(0, 200)}`));
   d.on("pageerror", (e) => problems.push(`pageerror (desktop): ${String(e.message).slice(0, 200)}`));
-  // An open inquiry, to see the two-part form with a supplier chosen.
+  // An open inquiry, to see the add form on a supplier's quote and on our itinerary with send ticked.
   const openId = randomBytes(12).toString("hex");
   const me = await col("users").findOne({ email: ADMIN });
   await col("inquiries").insertOne({ _id: openId, inquiryNo: "INQ-9901", customerId: c._id, source: "phone", kind: "custom", tripType: "holiday", destinations: "Nepal (browser test)", flights: "unsure", travellerIds: [], stage: "in_discussion", stageSince: new Date(), ownerId: me._id, createdAt: new Date(), createdBy: me._id, updatedAt: new Date() });
   await d.goto(`${BASE}/inquiries/${openId}`, { waitUntil: "networkidle" });
-  await d.locator("summary", { hasText: "Add a version" }).click();
-  await d.locator('select[name="from"]').selectOption(`supplier:${supplierId}`);
-  await d.locator('input[name="supplierFile"]').waitFor({ timeout: 10000 });
-  await shot("21-desk-add-version", d);
+  await d.locator("summary", { hasText: "Add an itinerary or quote" }).click();
+  await d.locator('select[name="kind"]').selectOption("supplier_quote");
+  await d.locator('select[name="supplierId"]').waitFor({ timeout: 10000 });
+  await shot("21-desk-add-supplier-quote", d);
+  await d.locator('select[name="kind"]').selectOption("itinerary");
+  await d.getByLabel("Send this to the customer now").check();
+  await d.locator('input[name="via"][value="link"]').waitFor({ timeout: 10000 });
+  await shot("21b-desk-add-our-itinerary-send", d);
   for (const [n, p] of [["22-desk-inquiry-won", iPath], ["23-desk-trip", tripPath], ["24-desk-trip-edit", `${tripPath}/edit`], ["25-desk-trips", "/trips?tab=all"], ["26-desk-inquiries", "/inquiries?tab=all"], ["27-desk-customer", `/customers/${c._id}`]]) {
     await d.goto(BASE + p, { waitUntil: "networkidle" });
     if (n === "23-desk-trip") await d.locator("summary", { hasText: "Cancel this trip" }).click();

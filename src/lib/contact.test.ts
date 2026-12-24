@@ -34,6 +34,7 @@ describe("whatsappLink", () => {
   it("links only when the country code is known", () => {
     expect(whatsappLink(normalisePhone("0491 570 006")!)).toBe("https://wa.me/61491570006");
     expect(whatsappLink(normalisePhone("98765 43210")!)).toBeNull();
+    expect(whatsappLink(normalisePhone("0491 570 006")!, "Hi Priya, your quote:\nhttps://x.test/c/1?a=b")).toBe("https://wa.me/61491570006?text=Hi%20Priya%2C%20your%20quote%3A%0Ahttps%3A%2F%2Fx.test%2Fc%2F1%3Fa%3Db");
   });
 });
 

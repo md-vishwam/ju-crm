@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { CrmError, newId } from "./customers";
 import { collections } from "./db";
+import { normalisePhone, whatsappLink } from "./contact";
 import { appUrl, emailEnabled, sendEmail } from "./email";
 import { versionEmail } from "./email-templates";
 import { deleteFile, readFile } from "./files";
@@ -11,10 +12,10 @@ import { formatDay, isOpen, STAGE } from "./inquiry-rules";
 import { customerWord, firstName, linkLastDay } from "./link-rules";
 import { linkToken } from "./link-token";
 import { money, optionLine, type PricesData } from "./quote-rules";
-import { dayProblem, stageOnAccepted, stageOnRequest, stageOnSent, versionName, waitingOn } from "./round-rules";
+import { dayProblem, type SendVia, stageOnAccepted, stageOnRequest, stageOnSent, versionName, waitingOn } from "./round-rules";
 import type { Session } from "./session";
 import type { ActivityDoc, InquiryDoc, InquiryStage, QuoteOption, StoredFile, SupplierRequestDoc, VersionDoc } from "./types";
-import { checkUpload, storeUpload } from "./uploads";
+import { storeUpload } from "./uploads";
 
 /**
  * The rounds on an inquiry: what is asked of suppliers and what comes back, and the versions made
@@ -34,19 +35,29 @@ export const RequestInput = z.object({
 });
 export type RequestInput = z.infer<typeof RequestInput>;
 
-export const SupplierAnswerInput = z.object({ backOn: z.string(), note: words(2000, "the note") });
+/** The supplier's own reference for their itinerary or quote: tidied, at most 60 characters, nothing when blank. */
+const theirRef = z.preprocess((v) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() || undefined : v), z.string().max(60, "Keep their reference under 60 characters.").optional());
+
+export const SupplierAnswerInput = z.object({ backOn: z.string(), note: words(2000, "the note"), ref: theirRef });
 export type SupplierAnswerInput = z.infer<typeof SupplierAnswerInput>;
+
+/** A file a supplier sent, added from the one "Add an itinerary or quote" form. */
+export const SupplierFileInput = z.object({
+  supplierId: id24("Choose which supplier sent it."),
+  kind: z.enum(["itinerary", "quote"]),
+  backOn: z.string(),
+  title: z.preprocess(blank, z.string().trim().max(160, "Keep the title under 160 characters.").optional()),
+  ref: theirRef,
+  note: words(2000, "the note"),
+});
+export type SupplierFileInput = z.infer<typeof SupplierFileInput>;
 
 export const VersionInput = z.object({
   kind: z.enum(["itinerary", "quote"], "Say whether it has prices."),
-  title: z.string().trim().min(2, "Give the version a title.").max(160, "Keep the title under 160 characters."),
+  title: z.string().trim().min(2, "Give it a title.").max(160, "Keep the title under 160 characters."),
   note: words(2000, "the note"),
-  /** A supplier's answer already recorded on this inquiry. */
-  fromRequestId: z.preprocess(blank, id24("Choose the supplier answer from the list.").optional()),
-  /** Or: a supplier whose file is in hand now. Their answer is recorded together with the version. */
-  fromSupplierId: z.preprocess(blank, id24("Choose the supplier from the list.").optional()),
-  /** The day that supplier's file came back. Today when left empty. */
-  supplierBackOn: z.preprocess(blank, z.string().optional()),
+  /** The supplier's file it was made from, when it was: one already saved on this inquiry. */
+  fromRequestId: z.preprocess(blank, id24("Choose the supplier's file from the list.").optional()),
 });
 export type VersionInput = z.infer<typeof VersionInput>;
 
@@ -158,13 +169,13 @@ export async function answerSupplierRequest(user: Session, inquiryId: string, re
   // Only an open request takes an answer, so two people answering at once can't both win.
   const done = await supplierRequests.updateOne(
     { _id: requestId, status: "open" },
-    { $set: { status: "answered", backOn: input.backOn, updatedAt: now, updatedBy: user.uid, ...(stored ? { file: stored } : {}), ...(input.note ? { answerNote: input.note } : {}) } },
+    { $set: { status: "answered", backOn: input.backOn, updatedAt: now, updatedBy: user.uid, ...(stored ? { file: stored } : {}), ...(input.note ? { answerNote: input.note } : {}), ...(input.ref ? { ref: input.ref } : {}) } },
   );
   if (done.modifiedCount === 0) {
     if (stored) await deleteFile(stored.key).catch(() => {});
     throw new CrmError("That request already has its answer.");
   }
-  await log(user, inquiry, "supplier", `${request.supplierName} answered${stored ? ` with ${stored.name}` : ""}.${input.note ? ` ${input.note}` : ""}`, now);
+  await log(user, inquiry, "supplier", `${request.supplierName} answered${stored ? ` with ${stored.name}` : ""}${input.ref ? `, their reference ${input.ref}` : ""}.${input.note ? ` ${input.note}` : ""}`, now);
   await settle(user, inquiry, now);
   return request.supplierName;
 }
@@ -185,65 +196,55 @@ export async function cancelSupplierRequest(user: Session, inquiryId: string, re
 // ---------------------------------------------------------------- versions for the customer
 
 /**
- * A supplier's file that is in hand when a version is added. It is kept as that supplier's answer,
- * so the Suppliers list shows who sent what and the file lives in one place. It goes on their open
- * request for this inquiry when there is one (the one asking for the same thing first). Otherwise
- * the request and its answer are recorded together, marked as not asked for here. Returns the
- * request's id, which the version is then made from.
+ * Keeps a file a supplier sent: their itinerary or their quote, with its title, their own reference
+ * and a note. It needs the file, a note, or both. If that supplier was asked through JU Customers
+ * and is still waiting, this is their answer (to the request for the same thing first). Otherwise
+ * it is recorded as sent without being asked for here. The customer never sees a supplier's file.
  */
-async function recordSupplierFile(user: Session, inquiry: InquiryLite, supplierId: string, kind: VersionDoc["kind"], backOn: string, file: File | undefined, today: string): Promise<string> {
+export async function addSupplierFile(user: Session, inquiryId: string, input: SupplierFileInput, file: File | undefined, today: string): Promise<{ requestId: string; supplierName: string; purpose: SupplierRequestDoc["purpose"] }> {
+  const inquiry = await inquiryFor(inquiryId, { mustBeOpen: true });
+  if (!file && !input.note) throw new CrmError("Add the supplier's file, or a line about what they sent.");
   const { suppliers, supplierRequests } = await collections();
-  const supplier = await suppliers.findOne({ _id: supplierId }, { projection: { name: 1 } });
+  const supplier = await suppliers.findOne({ _id: input.supplierId }, { projection: { name: 1 } });
   if (!supplier) throw new CrmError("That supplier is not on the list. Reload the page and try again.");
-  const purpose: SupplierRequestDoc["purpose"] = kind === "quote" ? "price" : "itinerary";
-  const waiting = await supplierRequests.find({ inquiryId: inquiry._id, supplierId, status: "open" }).sort({ createdAt: 1 }).toArray();
+  const purpose: SupplierRequestDoc["purpose"] = input.kind === "quote" ? "price" : "itinerary";
+  const waiting = await supplierRequests.find({ inquiryId, supplierId: supplier._id, status: "open" }).sort({ createdAt: 1 }).toArray();
   const request = waiting.find((r) => r.purpose === purpose) ?? waiting[0];
-  const problem = dayProblem("The day the supplier's file came back", backOn, today, request ? { day: request.sentOn, label: `the day you asked ${supplier.name}` } : undefined);
+  const problem = dayProblem("The day it arrived", input.backOn, today, request ? { day: request.sentOn, label: `the day you asked ${supplier.name}` } : undefined);
   if (problem) throw new CrmError(problem);
   const id = request?._id ?? newId();
-  const stored = file ? await storeUpload(user, `inquiries/${inquiry._id}/requests/${id}`, file) : undefined;
+  const stored = file ? await storeUpload(user, `inquiries/${inquiryId}/requests/${id}`, file) : undefined;
   const now = new Date();
+  const said = { ...(input.title ? { title: input.title } : {}), ...(input.ref ? { ref: input.ref } : {}), ...(input.note ? { answerNote: input.note } : {}) };
+  const tail = `${input.ref ? `, their reference ${input.ref}` : ""}.${input.note ? ` ${input.note}` : ""}`;
   if (request) {
     // Only an open request takes an answer, so two people answering at once can't both win.
-    const done = await supplierRequests.updateOne({ _id: id, status: "open" }, { $set: { status: "answered", backOn, updatedAt: now, updatedBy: user.uid, ...(stored ? { file: stored } : {}) } });
+    const done = await supplierRequests.updateOne({ _id: id, status: "open" }, { $set: { status: "answered", backOn: input.backOn, updatedAt: now, updatedBy: user.uid, ...(stored ? { file: stored } : {}), ...said } });
     if (done.modifiedCount === 0) {
       if (stored) await deleteFile(stored.key).catch(() => {});
-      throw new CrmError(`${supplier.name}'s request already has its answer. Reload the page and choose it from the list.`);
+      throw new CrmError(`${supplier.name}'s request already has its answer. Reload the page and try again.`);
     }
-    await log(user, inquiry, "supplier", `${supplier.name} answered${stored ? ` with ${stored.name}` : ""}.`, now);
+    await log(user, inquiry, "supplier", `${supplier.name} answered${stored ? ` with ${stored.name}` : ""}${tail}`, now);
   } else {
-    const doc: SupplierRequestDoc = { _id: id, inquiryId: inquiry._id, customerId: inquiry.customerId, supplierId: supplier._id, supplierName: supplier.name, purpose, sentOn: backOn, status: "answered", unasked: true, backOn, file: stored, createdAt: now, createdBy: user.uid, updatedAt: now };
+    const doc: SupplierRequestDoc = { _id: id, inquiryId, customerId: inquiry.customerId, supplierId: supplier._id, supplierName: supplier.name, purpose, sentOn: input.backOn, status: "answered", unasked: true, backOn: input.backOn, file: stored, ...said, createdAt: now, createdBy: user.uid, updatedAt: now };
     await supplierRequests.insertOne(doc, { ignoreUndefined: true });
-    await log(user, inquiry, "supplier", `${supplier.name} sent ${purpose === "price" ? "a price" : "an itinerary"}${stored ? ` (${stored.name})` : ""}.`, now);
+    await log(user, inquiry, "supplier", `${supplier.name} sent ${purpose === "price" ? "a quote" : "an itinerary"}${input.title ? `: ${input.title}` : ""}${stored ? ` (${stored.name})` : ""}${tail}`, now);
   }
   await settle(user, inquiry, now);
-  return id;
+  // Keeping a supplier's file is work on it: a New inquiry becomes Open.
+  await startWork(user, inquiry, now);
+  return { requestId: id, supplierName: supplier.name, purpose };
 }
 
-/**
- * Adds a version that has not been sent yet. It needs the file to send, a note, or both. When a
- * supplier is named (`input.fromSupplierId`), `theirs` is the file they sent: their answer is
- * recorded first, and the version is made from it.
- */
-export async function addVersion(user: Session, inquiryId: string, input: VersionInput, file: File | undefined, theirs?: { file: File | undefined; today: string }): Promise<VersionDoc> {
-  let inquiry = await inquiryFor(inquiryId, { mustBeOpen: true });
+/** Adds a version for the customer that has not been sent yet. It needs the file to send, a note, or both. */
+export async function addVersion(user: Session, inquiryId: string, input: VersionInput, file: File | undefined): Promise<VersionDoc> {
+  const inquiry = await inquiryFor(inquiryId, { mustBeOpen: true });
   if (!file && !input.note) throw new CrmError("Add the file you will send, or a note on what this version is.");
-  if (input.fromRequestId && input.fromSupplierId) throw new CrmError("Choose one: an answer already recorded, or a supplier whose file you have now.");
   const { supplierRequests, versions } = await collections();
-  let fromRequestId = input.fromRequestId;
+  const fromRequestId = input.fromRequestId;
   if (fromRequestId) {
     const from = await supplierRequests.findOne({ _id: fromRequestId, inquiryId }, { projection: { status: 1 } });
-    if (!from || from.status !== "answered") throw new CrmError("Choose the supplier answer from the list.");
-  }
-  if (input.fromSupplierId) {
-    if (!theirs) throw new CrmError("Choose the supplier from the list.");
-    // Both files are checked before anything is saved, so a refused file leaves nothing half done.
-    if (file) await checkUpload(file);
-    if (theirs.file) await checkUpload(theirs.file);
-    fromRequestId = await recordSupplierFile(user, inquiry, input.fromSupplierId, input.kind, input.supplierBackOn ?? theirs.today, theirs.file, theirs.today);
-    inquiry = await inquiryFor(inquiryId, { mustBeOpen: true });
-  } else if (theirs?.file) {
-    throw new CrmError("Say which supplier sent that file, or take it off.");
+    if (!from || from.status !== "answered") throw new CrmError("Choose the supplier's file from the list.");
   }
   const id = newId();
   const stored = file ? await storeUpload(user, `inquiries/${inquiryId}/versions/${id}`, file) : undefined;
@@ -292,8 +293,28 @@ async function versionFor(inquiryId: string, versionId: string): Promise<Version
   return v;
 }
 
-/** Marks a version as sent to the customer. From here it never changes. */
-export async function markVersionSent(user: Session, inquiryId: string, versionId: string, sentOn: string, today: string): Promise<string> {
+/**
+ * Who the customer's link can go to, checked before a version is saved to be sent: an email needs
+ * the site's email set up and an address on file, WhatsApp needs a mobile number with its country
+ * code. Returns the address the email goes to. Throws a plain message saying what to do instead.
+ */
+export async function canSendBy(inquiryId: string, via: SendVia): Promise<{ email?: string }> {
+  if (via === "link") return {};
+  const { inquiries, customers } = await collections();
+  const i = await inquiries.findOne({ _id: inquiryId }, { projection: { customerId: 1 } });
+  const c = i ? await customers.findOne({ _id: i.customerId }, { projection: { email: 1, phone: 1, phoneKey: 1 } }) : null;
+  if (via === "email") {
+    if (!emailEnabled()) throw new CrmError("Email is not set up on this site yet. Choose WhatsApp, or copy the link and send it yourself.");
+    if (!c?.email) throw new CrmError("This customer has no email address on file. Add it on their page, or choose WhatsApp or copy the link.");
+    return { email: c.email };
+  }
+  const phone = c?.phoneKey && c.phone ? { key: c.phoneKey, display: c.phone } : c?.phone ? normalisePhone(c.phone) : null;
+  if (!phone || !whatsappLink(phone)) throw new CrmError("This customer has no mobile number with a country code on file, so WhatsApp can't be opened for them. Choose email, or copy the link.");
+  return {};
+}
+
+/** Marks a version as sent to the customer. From here it never changes. `via` is noted in the history when it went by WhatsApp. */
+export async function markVersionSent(user: Session, inquiryId: string, versionId: string, sentOn: string, today: string, via?: SendVia): Promise<string> {
   const inquiry = await inquiryFor(inquiryId, { mustBeOpen: true });
   const version = await versionFor(inquiryId, versionId);
   if (version.status !== "draft") throw new CrmError(version.status === "discarded" ? "That version was discarded." : "That version is already marked as sent.");
@@ -309,7 +330,7 @@ export async function markVersionSent(user: Session, inquiryId: string, versionI
   const overtaken = await versions.find({ inquiryId, status: "sent", no: { $lt: version.no } }, { projection: { no: 1, kind: 1 } }).toArray();
   if (overtaken.length) await versions.updateMany({ _id: { $in: overtaken.map((o) => o._id) } }, { $set: { status: "replaced", updatedAt: now, updatedBy: user.uid } });
   const name = versionName(version);
-  await log(user, inquiry, "version", `${name} sent to the customer.${overtaken.length ? ` It replaces ${overtaken.map(versionName).join(", ")}, which had no answer.` : ""}`, now);
+  await log(user, inquiry, "version", `${name} sent to the customer${via === "whatsapp" ? " on WhatsApp" : ""}.${overtaken.length ? ` It replaces ${overtaken.map(versionName).join(", ")}, which had no answer.` : ""}`, now);
   await settle(user, inquiry, now, stageOnSent(version.kind));
   return name;
 }

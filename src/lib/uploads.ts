@@ -17,14 +17,6 @@ async function readUpload(file: File) {
   return { data, type };
 }
 
-/**
- * Checks a file without saving it. For a form with more than one file: every file is checked
- * before anything is saved, so one refused file leaves nothing half done.
- */
-export async function checkUpload(file: File): Promise<void> {
-  await readUpload(file);
-}
-
 /** Checks an uploaded file and puts it in private storage. */
 export async function storeUpload(user: Session, folder: string, file: File): Promise<StoredFile> {
   const { data, type } = await readUpload(file);
