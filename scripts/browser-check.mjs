@@ -185,6 +185,7 @@ try {
   const waysBefore = await has('input[name="via"]');
   await add.getByLabel("Send this to the customer now").check();
   await add.locator('input[name="via"][value="link"]').waitFor({ timeout: 10000 });
+  await shot("04-phone-add-our-itinerary");
   await add.getByRole("button", { name: "Save and send" }).click();
   await page.waitForTimeout(800);
   t = await text();
@@ -194,7 +195,6 @@ try {
       (await col("versions").countDocuments({ inquiryId: iId })) === 0 && t.includes("I will copy the link and send it myself") && (!emailOff || t.includes("Email is not set up on this site yet.")) && (await fits()),
     t.slice(t.indexOf("Send this to the customer now"), t.indexOf("Send this to the customer now") + 500),
   );
-  await shot("04-phone-add-our-itinerary");
   await add.locator('input[name="via"][value="whatsapp"]').check();
   await Promise.all([opened(/sent=[a-f0-9]{24}/), add.getByRole("button", { name: "Save and send" }).click()]);
   await page.getByText("is saved and marked as sent today").first().waitFor({ timeout: 30000 });
