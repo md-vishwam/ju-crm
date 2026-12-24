@@ -228,12 +228,15 @@ try {
   await page.locator("summary", { hasText: "Add the trip money" }).click();
   const money = page.locator("#money");
   await money.locator('input[name="revenueAmount"]').fill("6000");
+  // The supplier cost starts in the supplier's own currency (INR here); this check uses AUD so the sums are known.
+  const costStartsIn = await money.locator('select[name="costCurrency"]').inputValue();
+  await money.locator('select[name="costCurrency"]').selectOption("AUD");
   await money.locator('input[name="costAmount"]').fill("5000");
   await money.locator('input[name="commissionAmount"]').fill("0");
   await money.getByRole("button", { name: "Save trip money" }).click();
   await page.getByText("Trip money saved.").first().waitFor({ timeout: 30000 });
   t = await text();
-  check("with money recorded, the trip shows its profit and no longer offers to undo it", (await theTrip()).money?.revenue.aud === 6000 && t.includes("AUD 1,000") && !t.includes("Started by mistake?"), t.slice(0, 300));
+  check("the supplier cost starts in the supplier's currency; with money recorded, the trip shows its profit and no longer offers to undo it", costStartsIn === "INR" && (await theTrip()).money?.revenue.aud === 6000 && (await theTrip()).money.cost.aud === 5000 && t.includes("AUD 1,000") && !t.includes("Started by mistake?"), `${costStartsIn} ${JSON.stringify((await theTrip()).money ?? {}).slice(0, 300)}`);
   await page.locator("summary", { hasText: "Cancel this trip" }).click();
   const status = page.locator("#status");
   await status.locator('input[name="reason"]').fill("Customer pulled out (browser test)");
