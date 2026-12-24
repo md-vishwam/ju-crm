@@ -1309,12 +1309,12 @@ const PHASES = {
     const vs = await versions();
     check(
       "when that supplier was asked here and is still waiting, their file answers that request (no second one is made), and the quote is made from it and goes on to its prices",
-      rs.length === 2 && rs[1].status === "answered" && !rs[1].unasked && rs[1].backOn === today && rs[1].file?.name === "Supplier-price.pdf" && vs.length === 2 && vs[1].kind === "quote" && vs[1].fromRequestId === rs[1]._id && priced.path.endsWith(`/versions/${vs[1]._id}/prices`) && priced.text.includes("Quote v2 is saved. Now set its prices. The supplier's file is kept as their answer under Suppliers.") &&
+      rs.length === 2 && rs[1].status === "answered" && !rs[1].unasked && rs[1].backOn === today && rs[1].file?.name === "Supplier-price.pdf" && vs.length === 2 && vs[1].kind === "quote" && vs[1].fromRequestId === rs[1]._id && priced.path.startsWith(`${iPage}/versions/${vs[1]._id}/prices`) && priced.text.includes("Quote v2 is saved. Now set its prices. The supplier's file is kept as their answer under Suppliers.") &&
         (await history()).includes("Test Rounds Supplier (test) answered with Supplier-price.pdf."),
       `${priced.path} ${priced.text.slice(0, 200)} | ${JSON.stringify(rs[1] ?? {}).slice(0, 200)}`,
     );
-    const again = await admin.submit(iPage, 'name="from"', { from: `request:${r._id}`, title: "Agra and Mathura, 5 nights", note: "One more night." });
-    const own = await admin.submit(iPage, 'name="from"', { title: "Agra and Mathura, 5 nights", note: "Our own idea." });
+    const again = await admin.submit(iPage, 'name="from"', { from: `request:${r._id}`, kind: "itinerary", title: "Agra and Mathura, 5 nights", note: "One more night." });
+    const own = await admin.submit(iPage, 'name="from"', { kind: "itinerary", title: "Agra and Mathura, 5 nights", note: "Our own idea." });
     const all = await versions();
     check(
       "an answer already recorded can still be picked from the list, and a version can still be our own work; neither makes a new supplier record",
@@ -1591,9 +1591,9 @@ const PHASES = {
     // ---- Analytics: admins only, adding up the trips that have money
     const an = await admin.get(`/analytics?fy=all`);
     check(
-      "Analytics adds up revenue, supplier cost and profit from trips, splits out trips paid to suppliers directly, flags a trip with revenue 0 until it is cancelled (then 0 is a real answer), says a cancelled trip is counted, and lists by supplier and destination",
+      "Analytics adds up revenue, supplier cost and profit from trips, splits out trips paid to suppliers directly, flags the trips with revenue 0 but not a cancelled one (there 0 is a real answer), says a cancelled trip is counted, and lists by supplier and destination",
       an.text.includes("Who the customer paid") && an.text.includes("Paid to the supplier directly") && an.text.includes("$2,150") && an.text.includes("$11,000") && an.text.includes("$2,000 of it paid to suppliers directly") &&
-        an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && anBefore.text.includes("1 trip has revenue entered as 0 (not known)") && !an.text.includes("revenue entered as 0") && an.text.includes("Includes 1 cancelled trip, with the money left on it.") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
+        an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && anBefore.text.includes("2 trips have revenue entered as 0 (not known)") && an.text.includes("1 trip has revenue entered as 0 (not known)") && an.text.includes("Includes 1 cancelled trip, with the money left on it.") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
       an.text.slice(0, 500),
     );
     const back = await admin.submit(kPage, "Undo the cancellation", {}, "Undo the cancellation");
@@ -1612,7 +1612,7 @@ const PHASES = {
         (await lastLine(d._id)) === "Trip cancelled: Customer pulled out (test). Everything was refunded, so the trip money is now 0.",
       `${refunded.text.slice(0, 200)} | ${JSON.stringify(dOff.cancelled ?? {}).slice(0, 200)} | ${await lastLine(d._id)}`,
     );
-    check("Analytics stops counting the refunded money, and does not call that trip's 0 revenue not known", anOff.text.includes("$9,000") && !anOff.text.includes("$11,000") && anOff.text.includes("1 trip has revenue entered as 0 (not known)") && anOff.text.includes("Includes 1 cancelled trip"), anOff.text.slice(0, 400));
+    check("Analytics stops counting the refunded money, and does not call that trip's 0 revenue not known", anOff.text.includes("$9,000") && !anOff.text.includes("$11,000") && anOff.text.includes("2 trips have revenue entered as 0 (not known)") && anOff.text.includes("Includes 1 cancelled trip"), anOff.text.slice(0, 600));
     const dBack = await admin.submit(dPage, "Undo the cancellation", {}, "Undo the cancellation");
     const dOn = await dTrip();
     check(
@@ -1628,8 +1628,8 @@ const PHASES = {
     const dBack2 = await admin.submit(dPage, "Undo the cancellation", {}, "Undo the cancellation");
     check(
       "money changed by hand after a refund is what stands: undoing the cancellation does not put the old amounts over it",
-      byHand.money.revenue.aud === 200 && !!byHand.cancelled && !byHand.cancelled.moneyBefore && !dBack2.text.includes("money is back") && (await dTrip()).money.revenue.aud === 200 && !(await dTrip()).cancelled,
-      `${JSON.stringify(byHand.cancelled ?? {}).slice(0, 200)} | ${dBack2.text.slice(0, 160)}`,
+      byHand.money.revenue.aud === 200 && !!byHand.cancelled && !byHand.cancelled.moneyBefore && dBack2.text.includes("The trip is going ahead again.") && (await lastLine(d._id)) === "Cancellation undone: the trip is going ahead." && (await dTrip()).money.revenue.aud === 200 && !(await dTrip()).cancelled,
+      `${JSON.stringify(byHand.cancelled ?? {}).slice(0, 200)} | ${byHand.money.revenue.aud} | ${await lastLine(d._id)}`,
     );
     await admin.submit(dPage, 'name="revenueAmount"', { ...dMoney, revenueAmount: "100,000", commissionAmount: "150" }, "Save trip money");
     const part = await admin.submit(dPage, 'name="reason"', { reason: "Customer pulled out (test)", money: "change" }, "Cancel the trip");
