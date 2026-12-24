@@ -366,10 +366,10 @@ try {
   await col("inquiries").insertOne({ _id: openId, inquiryNo: "INQ-9901", customerId: c._id, source: "phone", kind: "custom", tripType: "holiday", destinations: "Nepal (browser test)", flights: "unsure", travellerIds: [], stage: "in_discussion", stageSince: new Date(), ownerId: me._id, createdAt: new Date(), createdBy: me._id, updatedAt: new Date() });
   await d.goto(`${BASE}/inquiries/${openId}`, { waitUntil: "networkidle" });
   await d.locator("summary", { hasText: "Add an itinerary or quote" }).click();
-  await d.locator('select[name="kind"]').selectOption("supplier_quote");
-  await d.locator('select[name="supplierId"]').waitFor({ timeout: 10000 });
+  await d.locator('#versions select[name="kind"]').selectOption("supplier_quote");
+  await d.locator('#versions select[name="supplierId"]').waitFor({ timeout: 10000 });
   await shot("21-desk-add-supplier-quote", d);
-  await d.locator('select[name="kind"]').selectOption("itinerary");
+  await d.locator('#versions select[name="kind"]').selectOption("itinerary");
   await d.getByLabel("Send this to the customer now").check();
   await d.locator('input[name="via"][value="link"]').waitFor({ timeout: 10000 });
   await shot("21b-desk-add-our-itinerary-send", d);
