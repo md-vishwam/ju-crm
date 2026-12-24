@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FromSupplier } from "./from-supplier";
 import { addVersionAction, askSupplierAction, cancelRequestAction, customerAnswerAction, discardVersionAction, emailVersionAction, supplierAnswerAction, versionSentAction } from "../actions";
 import { CopyField } from "@/components/copy-field";
 import { PendingButton } from "@/components/pending-button";
@@ -67,7 +68,9 @@ export function SupplierRequests({ inquiryId, open, stage, today, filesEnabled, 
                 <Link href={`/suppliers/${r.supplierId}`} className="font-semibold text-navy underline">
                   {r.supplierName}
                 </Link>
-                <span className="text-muted">asked for {r.purpose === "price" ? "a price" : "an itinerary"}</span>
+                <span className="text-muted">
+                  {r.unasked ? "sent" : "asked for"} {r.purpose === "price" ? "a price" : "an itinerary"}
+                </span>
                 <span className={`pill ${REQUEST_STATUS[r.status].className}`}>{REQUEST_STATUS[r.status].label}</span>
               </div>
               <p className="text-xs text-muted">{requestLine(r, today)}</p>
@@ -201,10 +204,12 @@ export interface StaffLink {
 
 /** Each itinerary or quote made for the customer, newest first, and what they said about it. */
 export function CustomerVersions({
-  inquiryId, open, stage, today, filesEnabled, versions, requests, title, links, customerEmail, emailOn,
+  inquiryId, open, stage, today, filesEnabled, versions, requests, suppliers, title, links, customerEmail, emailOn,
 }: Common & {
   versions: VersionDoc[];
   requests: SupplierRequestDoc[];
+  /** The suppliers on the list, for a file one of them sent that is in hand now. */
+  suppliers: SupplierDoc[];
   /** Offered as the title of the first version. */
   title: string;
   /** The customer's private link for each version that is with them. */
@@ -216,7 +221,7 @@ export function CustomerVersions({
   const answered = requests.filter((r) => r.status === "answered");
   const madeFrom = (id: string | undefined) => {
     const r = id ? requests.find((x) => x._id === id) : undefined;
-    return r ? `Made from ${r.supplierName}'s answer${r.backOn ? ` of ${formatDay(r.backOn)}` : ""}` : null;
+    return r ? `Made from ${r.supplierName}'s ${r.unasked ? "file" : "answer"}${r.backOn ? ` of ${formatDay(r.backOn)}` : ""}` : null;
   };
   const latest = versions.find((v) => v.status !== "discarded");
   return (
@@ -353,7 +358,16 @@ export function CustomerVersions({
           <summary className="cursor-pointer text-sm font-semibold text-navy">Add a version</summary>
           <form action={addVersionAction} className="mt-3 flex flex-col gap-3">
             <input type="hidden" name="id" value={inquiryId} />
-            <p className="text-xs text-muted">Make the Journeys Unlimited file as you do today, then add it here. Send it to the customer yourself for now.</p>
+            <p className="text-xs text-muted">Both files in one go: what the supplier sent, and the Journeys Unlimited file you made from it. They are kept as two records, so each can also be added on its own day. Send the file to the customer yourself for now.</p>
+            <FromSupplier
+              answered={answered.map((r) => ({ id: r._id, label: `${r.supplierName}, ${r.unasked ? "received" : "answered"} ${r.backOn ? formatDay(r.backOn) : ""}` }))}
+              suppliers={suppliers.map((s) => ({ id: s._id, name: s.name }))}
+              today={today}
+              filesEnabled={filesEnabled}
+              fileInputClass={FILE_INPUT}
+              accept={FILE_ACCEPT}
+            />
+            <h3 className="border-t border-line pt-3 font-display text-lg text-navy">2. For the customer</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
                 What it is
@@ -363,22 +377,11 @@ export function CustomerVersions({
                 </select>
               </label>
               <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
-                Made from
-                <select className="field" name="fromRequestId" defaultValue="">
-                  <option value="">Our own work</option>
-                  {answered.map((r) => (
-                    <option key={r._id} value={r._id}>
-                      {r.supplierName}, answered {r.backOn ? formatDay(r.backOn) : ""}
-                    </option>
-                  ))}
-                </select>
+                Title
+                <input className="field" name="title" defaultValue={latest?.title ?? title} maxLength={160} required />
               </label>
             </div>
-            <label className="flex flex-col gap-1 text-sm font-medium">
-              Title
-              <input className="field" name="title" defaultValue={latest?.title ?? title} maxLength={160} required />
-            </label>
-            <FileField label="The file you will send" enabled={filesEnabled} />
+            <FileField label="The file you will send to the customer" enabled={filesEnabled} />
             <label className="flex flex-col gap-1 text-sm font-medium">
               What is in it, or what changed
               <textarea className="field" name="note" rows={2} maxLength={2000} placeholder="Option 2 hotels, Kochi shortened to 3 nights." />

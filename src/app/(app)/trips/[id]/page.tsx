@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addTripNoteAction, addTripTaskAction, cancelTripAction, handOverTripAction, restoreTripAction, tripNoteSeenAction, tripTaskDoneAction } from "../actions";
+import { addTripNoteAction, addTripTaskAction, cancelTripAction, handOverTripAction, restoreTripAction, tripNoteSeenAction, tripTaskDoneAction, undoStartTripAction } from "../actions";
 import { TripDocsBox } from "./trip-docs";
 import { TripMoneyBox } from "./trip-money";
 import { History } from "@/components/history";
@@ -19,7 +19,8 @@ import { listSuppliers } from "@/lib/suppliers";
 import { doneTasks, listTeam, openTasks } from "@/lib/team";
 import { ownerLabel, ownerOf } from "@/lib/team-rules";
 import { travellerLabel } from "@/lib/traveller-label";
-import { TRIP_STATUS, tripStatus, tripWhen } from "@/lib/trip-rules";
+import { CANCEL_MONEY, canUndoStart, TRIP_STATUS, tripStatus, tripWhen } from "@/lib/trip-rules";
+import type { CancelMoney } from "@/lib/types";
 import { customerTrips, loadTrip } from "@/lib/trips";
 
 /** One trip: its details, money, documents, who looks after it, its tasks and its history. */
@@ -43,6 +44,12 @@ export default async function TripPage({ params, searchParams }: { params: Promi
   const option = quote?.options?.find((o) => o.id === quote.acceptedOptionId);
   const others = theirs.filter((o) => o._id !== t._id);
   const when = tripWhen(t, today);
+  // What the cancelled box says about the money, by what was said when it was cancelled.
+  const afterCancel: Record<CancelMoney, string> = {
+    refunded: "Everything was refunded, so the trip money is 0. Analytics counts it as a cancelled trip with no money.",
+    kept: "Nothing was refunded, so the trip money is as it was, and Analytics still counts it.",
+    change: "Part was kept. The trip money should show what was kept: Analytics counts what it shows.",
+  };
 
   const facts: [string, React.ReactNode][] = [
     ["Dates", `${datesText(t)}${n !== undefined ? ` (${n} night${n === 1 ? "" : "s"})` : ""}`],
@@ -139,7 +146,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
             )}
           </section>
 
-          <TripMoneyBox t={t} suppliers={suppliers} ended={status === "travelled"} />
+          <TripMoneyBox t={t} suppliers={suppliers} ended={status === "travelled"} open={one(sp.money) === "open"} />
           <TripDocsBox t={t} isAdmin={user.role === "admin"} filesOn={filesEnabled()} />
           <History id={t._id} history={history} team={team} me={user.uid} actions={{ addNote: addTripNoteAction, noteSeen: tripNoteSeenAction }} placeholder="Hotel in Munnar confirmed. Balance due 10 Dec." stageWord="Status" />
         </div>
@@ -158,14 +165,19 @@ export default async function TripPage({ params, searchParams }: { params: Promi
                     {t.cancelled.byName}, {sydney(t.cancelled.at)}
                   </span>
                 </p>
-                <p className="mt-2 text-xs text-muted">The trip stays on record. Change the trip money to what was kept or refunded, and Analytics counts that.</p>
+                <p className="mt-2 text-xs text-muted">
+                  The trip stays on record. {t.cancelled.money ? afterCancel[t.cancelled.money] : t.money ? "Analytics counts the trip money as it shows: change it if some was refunded." : "It has no money recorded, so Analytics leaves it out."}
+                </p>
                 <details className="mt-3">
                   <summary className="cursor-pointer text-sm text-navy underline">Cancelled by mistake?</summary>
-                  <form action={restoreTripAction} className="mt-3">
+                  <form action={restoreTripAction} className="mt-3 flex flex-col gap-2">
                     <input type="hidden" name="id" value={t._id} />
-                    <PendingButton pendingLabel="Saving…" className="btn-line">
-                      Undo the cancellation
-                    </PendingButton>
+                    {t.cancelled.moneyBefore && <p className="text-xs text-muted">The trip money goes back to what it was before the cancellation.</p>}
+                    <div>
+                      <PendingButton pendingLabel="Saving…" className="btn-line">
+                        Undo the cancellation
+                      </PendingButton>
+                    </div>
                   </form>
                 </details>
               </>
@@ -180,6 +192,16 @@ export default async function TripPage({ params, searchParams }: { params: Promi
                       Why it was cancelled
                       <input className="field" name="reason" required minLength={3} maxLength={300} placeholder="Visa refused. Deposit kept by the supplier." />
                     </label>
+                    {t.money && (
+                      <fieldset className="flex flex-col gap-2 text-sm">
+                        <legend className="text-xs text-muted">What happened to the money? Analytics counts whatever the trip money says.</legend>
+                        {(Object.keys(CANCEL_MONEY) as CancelMoney[]).map((k) => (
+                          <label key={k} className="mt-1 flex items-start gap-2">
+                            <input type="radio" name="money" value={k} required className="mt-1" /> <span>{CANCEL_MONEY[k].label}</span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    )}
                     <div>
                       <PendingButton pendingLabel="Cancelling…" className="btn-line">
                         Cancel the trip
@@ -188,6 +210,22 @@ export default async function TripPage({ params, searchParams }: { params: Promi
                   </form>
                 </details>
               </>
+            )}
+            {inquiry && canUndoStart(t) && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-navy underline">Started by mistake?</summary>
+                <form action={undoStartTripAction} className="mt-3 flex flex-col gap-2">
+                  <input type="hidden" name="id" value={t._id} />
+                  <p className="text-xs text-muted">
+                    This removes trip {t.tripNo} and opens inquiry {inquiry.inquiryNo} again as it was before Won. The trip&apos;s notes, history and tasks move back to the inquiry. It can be done only while the trip has no money and no documents.
+                  </p>
+                  <div>
+                    <PendingButton pendingLabel="Undoing…" className="btn-line">
+                      Undo: back to an inquiry
+                    </PendingButton>
+                  </div>
+                </form>
+              </details>
             )}
           </section>
 

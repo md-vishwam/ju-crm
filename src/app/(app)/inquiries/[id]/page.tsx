@@ -231,7 +231,7 @@ export default async function InquiryPage({ params, searchParams }: { params: Pr
           </section>
 
           <SupplierRequests inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} requests={rounds.requests} suppliers={suppliers} />
-          <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} title={i.destinations} links={links} customerEmail={customer.email} emailOn={emailEnabled()} />
+          <CustomerVersions inquiryId={i._id} open={open} stage={i.stage} today={today} filesEnabled={filesEnabled()} versions={rounds.versions} requests={rounds.requests} suppliers={suppliers} title={i.destinations} links={links} customerEmail={customer.email} emailOn={emailEnabled()} />
 
           <History id={i._id} history={history} team={team} me={user.uid} actions={{ addNote: addNoteAction, noteSeen: inquiryNoteSeenAction }} placeholder="Called, left a message. Wants to add Munnar." />
         </div>

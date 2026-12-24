@@ -65,7 +65,9 @@ export function dayProblem(label: string, day: string, today: string, notBefore?
 export const versionName = (v: Pick<VersionDoc, "no" | "kind">) => `${VERSION_KIND[v.kind]} v${v.no}`;
 
 /** "Sent 12 Dec 2026 · waiting 3 days", "Sent 12 Dec 2026 · answered 15 Dec 2026 (3 days)". */
-export function requestLine(r: Pick<SupplierRequestDoc, "status" | "sentOn" | "backOn">, today: string): string {
+export function requestLine(r: Pick<SupplierRequestDoc, "status" | "sentOn" | "backOn" | "unasked">, today: string): string {
+  // Their file was recorded with a version, with no request made here first.
+  if (r.unasked && r.backOn) return `Received ${formatDay(r.backOn)} · recorded with a version, not asked for here`;
   const sent = `Sent ${formatDay(r.sentOn)}`;
   if (r.status === "cancelled") return `${sent} · cancelled`;
   if (r.status === "answered" && r.backOn) {

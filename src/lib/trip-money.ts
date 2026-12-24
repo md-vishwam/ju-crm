@@ -34,7 +34,8 @@ export async function saveTripMoney(user: Pick<Session, "uid" | "name">, tripId:
   if (!t) throw new CrmError("Trip not found.");
   const now = new Date();
   const set: Record<string, unknown> = { money: { ...m, updatedAt: now, updatedBy: user.uid }, updatedAt: now, updatedBy: user.uid };
-  const unset: Record<string, ""> = {};
+  // Money changed by hand on a cancelled trip replaces what was kept from before the cancellation.
+  const unset: Record<string, ""> = { "cancelled.moneyBefore": "" };
   if (supplierId !== undefined) {
     if (supplierId) {
       const s = await suppliers.findOne({ _id: supplierId }, { projection: { name: 1 } });
@@ -46,6 +47,6 @@ export async function saveTripMoney(user: Pick<Session, "uid" | "name">, tripId:
       unset.supplierName = "";
     }
   }
-  await trips.updateOne({ _id: tripId }, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) });
+  await trips.updateOne({ _id: tripId }, { $set: set, $unset: unset });
   await activity.insertOne({ _id: newId(), tripId, customerId: t.customerId, at: now, by: user.uid, byName: user.name, kind: "edited", text: moneyHistory(m) });
 }

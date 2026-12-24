@@ -83,6 +83,7 @@ describe("the lines under each request and version", () => {
     expect(requestLine({ status: "open", sentOn: "2026-12-16" }, today)).toBe("Sent 16 Dec 2026 · waiting 3 days");
     expect(requestLine({ status: "answered", sentOn: "2026-12-16", backOn: "2026-12-18" }, today)).toBe("Sent 16 Dec 2026 · answered 18 Dec 2026 (2 days)");
     expect(requestLine({ status: "answered", sentOn: "2026-12-16", backOn: "2026-12-16" }, today)).toBe("Sent 16 Dec 2026 · answered 16 Dec 2026 (same day)");
+    expect(requestLine({ status: "answered", sentOn: "2026-12-18", backOn: "2026-12-18", unasked: true }, today)).toBe("Received 18 Dec 2026 · recorded with a version, not asked for here");
     expect(requestLine({ status: "cancelled", sentOn: "2026-12-16" }, today)).toBe("Sent 16 Dec 2026 · cancelled");
   });
   it("a version", () => {

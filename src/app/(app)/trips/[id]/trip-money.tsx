@@ -8,9 +8,10 @@ import type { TripAmount, TripDoc } from "@/lib/types";
 const asStart = (a?: TripAmount): MoneyStart | undefined =>
   a ? { amount: String(a.amount), currency: a.currency, rate: a.currency === "AUD" ? "" : String(a.rate), rateSource: a.rateSource === "ecb" ? "ecb" : "typed", rateDate: a.rateDate } : undefined;
 
-/** What the trip brought in and cost, and the profit. `ended` opens the form when the trip is over and nothing is recorded. */
-export function TripMoneyBox({ t, suppliers, ended }: { t: TripDoc; suppliers: { _id: string; name: string; currency?: string }[]; ended: boolean }) {
+/** What the trip brought in and cost, and the profit. The form is open when the trip is over and nothing is recorded (`ended`), or when asked for (`open`). */
+export function TripMoneyBox({ t, suppliers, ended, open = false }: { t: TripDoc; suppliers: { _id: string; name: string; currency?: string }[]; ended: boolean; open?: boolean }) {
   const m = t.money;
+  const before = t.cancelled?.moneyBefore;
   const paidTo = m?.paidTo ?? "ju";
   // Paid to the supplier directly, the supplier cost is the same amount, so it isn't shown twice.
   const rows: [MoneyField, TripAmount | undefined][] = [
@@ -37,13 +38,14 @@ export function TripMoneyBox({ t, suppliers, ended }: { t: TripDoc; suppliers: {
             <dt>Profit</dt>
             <dd className={profitAud(m) < 0 ? "text-red-800" : "text-navy"}>{money(profitAud(m), "AUD")}</dd>
           </div>
-          {m.revenue.amount === 0 && <p className="text-xs text-amber-800">Revenue is 0, so it shows as not known in Analytics.</p>}
+          {m.revenue.amount === 0 && !t.cancelled && <p className="text-xs text-amber-800">Revenue is 0, so it shows as not known in Analytics.</p>}
+          {before && <p className="text-xs text-muted">Set to 0 when the trip was cancelled, as everything was refunded. Before that the customer had paid {amountLine(before.revenue)}.</p>}
           {t.supplierName && <p className="text-xs text-muted">Supplier: {t.supplierName}</p>}
         </dl>
       ) : (
         <p className="mt-1 text-sm text-muted">Not recorded yet. Add what the customer paid, what the supplier was paid and the commission (0 is fine), so the trip counts in Analytics. Once payments are built, they will fill this in.</p>
       )}
-      <details className="mt-3" open={!m && ended}>
+      <details className="mt-3" open={open || (!m && ended)}>
         <summary className="cursor-pointer text-sm text-navy underline">{m ? "Change the trip money" : "Add the trip money"}</summary>
         <form action={saveTripMoneyAction} className="mt-3 flex flex-col gap-4">
           <input type="hidden" name="id" value={t._id} />

@@ -99,7 +99,8 @@ export function summarise(all: TripFigures[], fy: number | null): Summary {
   for (const t of trips) {
     add(totals, t);
     add(paid[t.money.paidTo ?? "ju"], t);
-    if (t.money.revenue.amount === 0) unknownRevenue += 1;
+    // A cancelled trip's 0 is a real answer (it was refunded), not "not known".
+    if (t.money.revenue.amount === 0 && !t.cancelled) unknownRevenue += 1;
     if (t.booked) booked += 1;
     if (t.cancelled) cancelled += 1;
     const m = months.get(t.day.slice(0, 7));

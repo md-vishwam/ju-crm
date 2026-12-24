@@ -9,7 +9,7 @@
  *     (uploads go to the R2 bucket named in crm.env.local, which must be the dev bucket; with no
  *      bucket set, FILES_ON_DISK=1 keeps them in .data/files so uploads can still be tested)
  *   node scripts/flow-test.mjs all                 # in another: every phase, then the clean-up
- *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x team1 team2 team3 web trips e f g, then z (y by itself, see its note)
+ *   node scripts/flow-test.mjs a                   # or one phase at a time: a b c d i j k l m n o p q r s t u v w x both team1 team2 team3 web trips e f g, then z (y by itself, see its note)
  *   node scripts/flow-test.mjs z                   # the clean-up alone; safe to run any time
  *
  * Phases run in order and pass sign-in cookies and passwords to each other through
@@ -841,9 +841,9 @@ const PHASES = {
     const [r1b] = await requests();
     let i;
     const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
-    const bare = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala" });
+    const bare = await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala" });
     check("a version with no file and no note is refused", bare.text.includes("Add the file you will send, or a note on what this version is.") && (await versions()).length === 0, bare.text.slice(0, 200));
-    const draft = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 22 nights", note: "Two hotel options.", fromRequestId: r1b._id, ...(filesOn ? { file: pdf("Kerala+Karnataka itinerary.pdf") } : {}) });
+    const draft = await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala, 22 nights", note: "Two hotel options.", from: `request:${r1b._id}`, ...(filesOn ? { file: pdf("Kerala+Karnataka itinerary.pdf") } : {}) });
     let [v1] = await versions();
     i = await inq();
     check(
@@ -868,14 +868,14 @@ const PHASES = {
     const { admin, today, iPage, inq, versions, history, pdf } = await rounds();
     let i;
     const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
-    const second = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 22 nights", note: "Munnar hotel swapped." }, "Save and mark as sent today");
+    const second = await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala, 22 nights", note: "Munnar hotel swapped." }, "Save and mark as sent today");
     let all = await versions();
     check("'Save and mark as sent today' does both: Itinerary v2 is with the customer", second.text.includes("Itinerary v2 is saved and marked as sent today.") && all.length === 2 && all[1].no === 2 && all[1].status === "sent" && all[1].sentOn === today && (await inq()).openVersions === 1, second.text.slice(0, 200));
-    await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 21 nights", note: "One night less in Kochi." }, "Save and mark as sent today");
+    await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala, 21 nights", note: "One night less in Kochi." }, "Save and mark as sent today");
     all = await versions();
     check("sending a newer version replaces an older one the customer never answered", all.length === 3 && all[1].status === "replaced" && all[2].status === "sent" && (await inq()).openVersions === 1 && (await history()).some((h) => h.includes("It replaces Itinerary v2")), JSON.stringify(all.map((v) => v.status)));
     if (filesOn) {
-      await admin.submit(iPage, 'name="fromRequestId"', { title: "Thrown away", file: pdf("Wrong file.pdf") });
+      await admin.submit(iPage, 'name="from"', { title: "Thrown away", file: pdf("Wrong file.pdf") });
       const wrongOne = (await versions())[3];
       const gone = await admin.submit(iPage, "Discard it", {});
       const after = (await versions())[3];
@@ -900,7 +900,7 @@ const PHASES = {
     const saved = await admin.submit("/admin/settings", 'name="alertEmails"', { alertEmails: (before.alertEmails ?? []).join(", "), markupPct: "12" });
     check("the usual markup is saved in Settings", saved.text.includes("the usual markup") && (await col("settings").findOne({ _id: "settings" })).markupPct === 12, saved.text.slice(0, 200));
 
-    const quote = await admin.submit(iPage, 'name="fromRequestId"', { title: "Karnataka and Kerala, 21 nights", note: "Two hotel grades.", fromRequestId: r2._id }, "Save and mark as sent today");
+    const quote = await admin.submit(iPage, 'name="from"', { title: "Karnataka and Kerala, 21 nights", note: "Two hotel grades.", from: `request:${r2._id}` }, "Save and mark as sent today");
     const q = (await versions()).at(-1);
     check(
       "a quote is saved unsent and goes straight on to its prices page, which starts with the usual markup and the supplier's currency",
@@ -962,9 +962,61 @@ const PHASES = {
     check("with the quote accepted, the inquiry offers Won: start the trip, with the supplier already chosen", accepted.text.includes("Won: start the trip") && accepted.text.includes("The customer has accepted the quote.") && new RegExp(`<option[^>]*value="${supplier._id}"[^>]*selected`).test(accepted.html), accepted.text.slice(0, 200));
     const noDates = await admin.submit(iPage, 'name="dateFrom"', { dateFrom: "", dateTo: "" }, "Won: start the trip");
     check("starting the trip needs its dates, and nothing is made without them", noDates.text.includes("Give the day they leave.") && (await inq()).stage === "quote_accepted" && (await col("trips").countDocuments({ customerId: i.customerId })) === 0, noDates.text.slice(0, 200));
+
+    // ---- Won is all or nothing: when the trip can't be saved, the inquiry is not left closed
+    const year = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", year: "numeric" }).format(new Date()));
+    const seq = async () => (await col("counters").findOne({ _id: `trip-${year}` }))?.seq ?? 0;
+    const seq0 = await seq();
+    const nextNo = `JU-${year}-${String(seq0 + 1).padStart(3, "0")}`;
+    await col("inquiries").updateOne({ _id: i._id }, { $set: { followUpOn: plus(3), followUpNote: "Ring about the deposit (test)" } });
+    // A record already holding the next trip number makes saving the trip fail part-way.
+    const blocker = randomBytes(12).toString("hex");
+    await col("trips").insertOne({ _id: blocker, tripNo: nextNo, customerId: "flow-test-blocker", destinations: "Blocker (test)", dateFrom: plus(1), dateTo: plus(2), tripType: "holiday", travellerIds: [], source: "other", createdAt: new Date(), createdBy: "flow-test", updatedAt: new Date() });
+    let failed;
+    try {
+      failed = await admin.submit(iPage, 'name="dateFrom"', { dateFrom: plus(40), dateTo: plus(52) }, "Won: start the trip");
+    } finally {
+      await col("trips").deleteOne({ _id: blocker });
+    }
+    const still = await inq();
+    check(
+      "Won is all or nothing: when the trip can't be saved, the inquiry stays open with its follow-up, no trip number is used up and nothing is written in the history",
+      failed.status >= 500 && still.stage === "quote_accepted" && !still.tripId && !still.tripNo && still.followUpOn === plus(3) && (await seq()) === seq0 && (await col("trips").countDocuments({ customerId: i.customerId })) === 0 && !(await history()).some((l) => l.startsWith("Won:")),
+      `${failed.status} ${still.stage} ${still.tripId} seq ${await seq()} (was ${seq0})`,
+    );
+
+    // ---- a trip started by mistake can be undone while it has no money and no documents
+    const first = await admin.submit(iPage, 'name="dateFrom"', { dateFrom: plus(40), dateTo: plus(52) }, "Won: start the trip");
+    const mistake = await col("trips").findOne({ customerId: i.customerId });
+    const mPage = `/trips/${mistake._id}`;
+    check("the trip takes the next number, and its page offers to undo it while it has no money and no documents", mistake.tripNo === nextNo && (await seq()) === seq0 + 1 && (await inq()).wonFrom?.stage === "quote_accepted" && first.text.includes("Started by mistake?") && first.text.includes("Undo: back to an inquiry"), `${mistake.tripNo} ${first.text.slice(0, 200)}`);
+    await admin.submit(mPage, 'name="text"', { text: "Deposit asked for (test)." }, "Add note");
+    await admin.submit(mPage, 'name="dueOn"', { text: "Check the deposit came in (test)", dueOn: plus(2) }, "Add task");
+    await col("trips").updateOne({ _id: mistake._id }, { $set: { documents: [{ id: "x", kind: "other", file: { key: "none", name: "x.pdf", size: 1, type: "application/pdf" }, at: new Date(), by: "flow-test", byName: "Flow test" }] } });
+    const withDoc = await admin.get(mPage);
+    const refused = await admin.post(first, "Undo: back to an inquiry", {}, "Undo: back to an inquiry");
+    check("once the trip has a document (or money) the undo is not offered, and a page left open is refused", !withDoc.text.includes("Started by mistake?") && refused.text.includes("This trip has money or documents on it, so it can't be undone.") && (await inq()).stage === "won" && !!(await col("trips").findOne({ _id: mistake._id })), refused.text.slice(0, 200));
+    await col("trips").updateOne({ _id: mistake._id }, { $unset: { documents: "" } });
+    const undone = await admin.submit(mPage, "Undo: back to an inquiry", {}, "Undo: back to an inquiry");
+    const reopened = await inq();
+    const movedNote = await col("activity").findOne({ customerId: i.customerId, kind: "note", text: "Deposit asked for (test)." });
+    const movedTask = await col("tasks").findOne({ text: "Check the deposit came in (test)" });
+    check(
+      "undoing removes the trip, gives back its number, and opens the inquiry again as it was, with its follow-up",
+      undone.path.startsWith(iPage) && undone.text.includes(`Trip ${nextNo} is undone. ${reopened.inquiryNo} is open again (Quote accepted)`) && !(await col("trips").findOne({ _id: mistake._id })) && (await seq()) === seq0 && reopened.stage === "quote_accepted" && !reopened.tripId && !reopened.tripNo && !reopened.wonFrom && reopened.followUpOn === plus(3) && reopened.followUpNote === "Ring about the deposit (test)" && undone.text.includes("Won: start the trip"),
+      `${undone.path} ${undone.text.slice(0, 200)} | ${reopened.stage} seq ${await seq()}`,
+    );
+    check(
+      "the trip's notes, history and tasks move back to the inquiry, and its history says what happened",
+      movedNote?.inquiryId === i._id && !movedNote.tripId && movedTask?.inquiryId === i._id && !movedTask.tripId && (await col("activity").countDocuments({ tripId: mistake._id })) === 0 && (await history()).at(-1) === `Trip ${nextNo} was started by mistake and has been undone. Stage: Won → Quote accepted.` && (await history()).some((l) => l.startsWith(`Trip started from ${reopened.inquiryNo}`)) && undone.text.includes("Deposit asked for (test).") && undone.text.includes("Check the deposit came in (test)"),
+      (await history()).slice(-5).join(" | "),
+    );
+    await col("tasks").updateOne({ _id: movedTask._id }, { $set: { status: "done", doneAt: new Date(), doneBy: "flow-test", doneByName: "Flow test" } });
+
     const won = await admin.submit(iPage, 'name="dateFrom"', { dateFrom: plus(40), dateTo: plus(52), supplierRef: " RS  901 " }, "Won: start the trip");
     const after = await inq();
     const trip = await col("trips").findOne({ customerId: i.customerId });
+    check("the next trip started takes the number that was given back", trip?.tripNo === nextNo && (await seq()) === seq0 + 1, `${trip?.tripNo} seq ${await seq()}`);
     const tripHist = trip ? (await col("activity").find({ tripId: trip._id }).sort({ at: 1 }).toArray()).map((a) => a.text) : [];
     check(
       "Won closes the inquiry and starts a trip from it: same customer, places, travellers and person looking after it, with the supplier and the accepted quote",
@@ -986,7 +1038,7 @@ const PHASES = {
     const closed = await admin.get(iPage);
     check(
       "the won inquiry is kept as it was and points to its trip, with nothing more to add, move or edit",
-      closed.text.includes(`This inquiry became trip ${trip.tripNo}`) && closed.html.includes(`href="/trips/${trip._id}"`) && closed.text.includes("Itinerary v1") && closed.text.includes("Test Rounds Supplier (test)") && !closed.text.includes("Ask a supplier") && !closed.html.includes('name="supplierId"') && !closed.html.includes('name="fromRequestId"') && !closed.html.includes('name="answer"') && !closed.html.includes('name="stage"') && !closed.html.includes('name="reason"') && !closed.html.includes(`href="/inquiries/${after._id}/edit"`) && !closed.text.includes("Trip money"),
+      closed.text.includes(`This inquiry became trip ${trip.tripNo}`) && closed.html.includes(`href="/trips/${trip._id}"`) && closed.text.includes("Itinerary v1") && closed.text.includes("Test Rounds Supplier (test)") && !closed.text.includes("Ask a supplier") && !closed.html.includes('name="supplierId"') && !closed.html.includes('name="from"') && !closed.html.includes('name="answer"') && !closed.html.includes('name="stage"') && !closed.html.includes('name="reason"') && !closed.html.includes(`href="/inquiries/${after._id}/edit"`) && !closed.text.includes("Trip money"),
       closed.text.slice(0, 300),
     );
     const twice = await admin.post(accepted, 'name="dateFrom"', { dateFrom: plus(40), dateTo: plus(52) }, "Won: start the trip");
@@ -1005,7 +1057,7 @@ const PHASES = {
     await add({ name: "Test Link Example", phone: "0491 570 158", email: "test-link@example.invalid", destinations: "Rajasthan (test)" });
     const { iPage, inq, versions, activity, pdf, linkOf, lastMail } = await linked();
     const filesOn = !(await admin.get(iPage)).text.includes("file storage is not connected");
-    const first = await admin.submit(iPage, 'name="fromRequestId"', { title: "Rajasthan, 10 nights", note: "STAFF NOTE: margin is thin.", ...(filesOn ? { file: pdf("Rajasthan itinerary.pdf") } : {}) }, "Save and mark as sent today");
+    const first = await admin.submit(iPage, 'name="from"', { title: "Rajasthan, 10 nights", note: "STAFF NOTE: margin is thin.", ...(filesOn ? { file: pdf("Rajasthan itinerary.pdf") } : {}) }, "Save and mark as sent today");
     const [v1] = await versions();
     const link = linkOf(first.html);
     check(
@@ -1063,7 +1115,7 @@ const PHASES = {
 
   async x() {
     const { admin, plus, iPage, inq, versions, activity, linkOf, lastMail } = await linked();
-    await admin.submit(iPage, 'name="fromRequestId"', { kind: "quote", title: "Rajasthan, 12 nights", note: "Two hotel grades." });
+    await admin.submit(iPage, 'name="from"', { kind: "quote", title: "Rajasthan, 12 nights", note: "Two hotel grades." });
     const q = (await versions()).at(-1);
     const sent = await admin.submit(`${iPage}/versions/${q._id}/prices`, 'name="optName"', { currency: "AUD", markupPct: "12", optName: ["Option 1", "Option 2"], optPeople: ["2", "2"], optPerPerson: ["2,400", "2,950"], optCost: ["250,000", "306,000"], optCostCurrency: ["INR", "INR"], optRate: ["58.2", "58.2"] }, "Save and mark as sent today");
     const link = linkOf(sent.html);
@@ -1109,7 +1161,7 @@ const PHASES = {
     const customer = await col("customers").findOne({ phoneKey: "61491570159" });
     const first = await col("inquiries").findOne({ customerId: customer._id });
     const iPage = `/inquiries/${first._id}`;
-    const draft = await admin.submit(iPage, 'name="fromRequestId"', { title: "Bhutan, 7 nights", note: "First draft." });
+    const draft = await admin.submit(iPage, 'name="from"', { title: "Bhutan, 7 nights", note: "First draft." });
     check("with email set up, a version not yet sent offers to email it, with the customer's address filled in", /name="to"[^>]*value="test-email@example.invalid"/.test(draft.html) && draft.text.includes("Email it and mark as sent today"), draft.text.slice(0, 200));
     const typo = await admin.submit(iPage, 'autoComplete="off" name="to"', { to: "not-an-address", message: "" }, "Email it and mark as sent today");
     check("an address that is not an email address is refused", typo.text.includes("That is not an email address.") && (await col("versions").findOne({ inquiryId: first._id })).status === "draft", typo.text.slice(0, 200));
@@ -1196,6 +1248,79 @@ const PHASES = {
     check("a task can be set on the customer, not on one inquiry, and shows on their page", t.customerId === (await inq()).customerId && !t.inquiryId && t.status === "open" && ct.text.includes("Send them the Char Dham package") && ct.text.includes("Task added for Test Staff."), ct.text.slice(0, 200));
     const page = await staff.get(tPage);
     check("the customer page says who looks after them", page.text.includes("Looked after by Test Admin."), page.text.slice(0, 300));
+  },
+
+  // ------------------------------------------------------------ a supplier's file and the customer's file, added in one go
+  async both() {
+    const { admin, today, plus, add } = await crm();
+    const supplier = await col("suppliers").findOne({ name: "Test Rounds Supplier (test)" });
+    if (!supplier) throw new Error("phase both needs the rounds test supplier: run phase p before it");
+    const pdf = (name) => new File([`%PDF-1.4\n% flow test ${randomBytes(4).toString("hex")}\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n`], name, { type: "application/pdf" });
+    await add({ firstName: "Test", lastName: "Both Example", email: "test-both@example.invalid", destinations: "Agra and Mathura (test)" });
+    const c = await col("customers").findOne({ email: "test-both@example.invalid" });
+    const first = c ? await col("inquiries").findOne({ customerId: c._id }) : null;
+    if (!first) throw new Error("the inquiry for this phase was not made");
+    const iPage = `/inquiries/${first._id}`;
+    const inq = () => col("inquiries").findOne({ _id: first._id });
+    const requests = () => col("supplier_requests").find({ inquiryId: first._id }).sort({ createdAt: 1 }).toArray();
+    const versions = () => col("versions").find({ inquiryId: first._id }).sort({ no: 1 }).toArray();
+    const history = async () => (await col("activity").find({ inquiryId: first._id }).sort({ at: 1 }).toArray()).map((a) => a.text);
+    const page = await admin.get(iPage);
+    check(
+      "Add a version has two parts: from the supplier, offering every supplier on the list, and for the customer",
+      page.text.includes("1. From the supplier (optional)") && page.text.includes("2. For the customer") && page.text.includes("Our own work: nothing from a supplier") && page.html.includes(`value="supplier:${supplier._id}"`) && page.text.includes("The file you will send to the customer") && !page.html.includes('name="fromRequestId"'),
+      page.text.slice(0, 300),
+    );
+    const theirs = { from: `supplier:${supplier._id}`, supplierFile: pdf("Supplier itinerary.pdf"), title: "Agra and Mathura, 4 nights" };
+    const bad = await admin.submit(iPage, 'name="from"', { ...theirs, supplierBackOn: today, file: new File(["plain text"], "notes.txt", { type: "text/plain" }) });
+    check("when the customer's file is refused, nothing at all is saved: no version, and no supplier's answer either", bad.text.includes("notes.txt can't be used.") && (await requests()).length === 0 && (await versions()).length === 0 && (await inq()).stage === "new", bad.text.slice(0, 200));
+    const future = await admin.submit(iPage, 'name="from"', { ...theirs, supplierBackOn: plus(1), note: "x" });
+    check("a day in the future for the supplier's file is refused", future.text.includes("The day the supplier's file came back can't be in the future.") && (await requests()).length === 0 && (await versions()).length === 0, future.text.slice(0, 200));
+    const orphan = await admin.submit(iPage, 'name="from"', { from: "", supplierFile: pdf("Supplier itinerary.pdf"), title: "Agra and Mathura, 4 nights", note: "x" });
+    check("a supplier's file with no supplier chosen is refused, so it is never kept with nobody's name on it", orphan.text.includes("Say which supplier sent that file, or take it off.") && (await versions()).length === 0, orphan.text.slice(0, 200));
+
+    const saved = await admin.submit(iPage, 'name="from"', { ...theirs, supplierBackOn: plus(-1), note: "Our version of their plan.", file: pdf("JU Agra Mathura.pdf") }, "Save and mark as sent today");
+    const [r] = await requests();
+    const [v] = await versions();
+    const i = await inq();
+    check(
+      "the supplier's file and the customer's file are saved in one go as two records: the supplier's answer (not asked for here) and the version made from it",
+      saved.text.includes("Itinerary v1 is saved and marked as sent today. The supplier's file is kept as their answer under Suppliers.") && (await requests()).length === 1 && r.status === "answered" && r.unasked === true && r.supplierId === supplier._id && r.purpose === "itinerary" && r.sentOn === plus(-1) && r.backOn === plus(-1) &&
+        r.file?.name === "Supplier-itinerary.pdf" && r.file.key.startsWith(`inquiries/${first._id}/requests/${r._id}/`) && (await store.has(r.file.key)) && v?.fromRequestId === r._id && v.status === "sent" && v.file?.name === "JU-Agra-Mathura.pdf" && (await store.has(v.file.key)) && i.stage === "with_customer" && i.openRequests === 0 && i.openVersions === 1,
+      `${saved.text.slice(0, 200)} | ${JSON.stringify(r ?? {}).slice(0, 300)} | ${i.stage}`,
+    );
+    const hist = await history();
+    check(
+      "the page and the history read as what happened: the supplier sent a file, it was received (not asked for here), and the version was made from it",
+      saved.text.includes("Test Rounds Supplier (test) sent an itinerary") && saved.text.includes("recorded with a version, not asked for here") && saved.text.includes("Made from Test Rounds Supplier (test)'s file of") &&
+        hist.includes("Test Rounds Supplier (test) sent an itinerary (Supplier-itinerary.pdf).") && hist.some((h) => h.startsWith("Itinerary v1 added (JU-Agra-Mathura.pdf), not sent yet.")) && hist.includes("Stage: New → In discussion.") && hist.includes("Stage: In discussion → With customer."),
+      hist.join(" | "),
+    );
+    const theirFile = await fetch(`${BASE}${iPage}/requests/${r._id}/file`, { headers: { cookie: admin.header() } });
+    const theirText = Buffer.from(await theirFile.arrayBuffer()).toString("latin1");
+    check("the supplier's file opens from the Suppliers box for someone signed in", theirFile.status === 200 && theirText.startsWith("%PDF"), theirFile.status);
+
+    // A supplier asked through JU Customers first: their file in this form answers that request, and no second one is made.
+    await admin.submit(iPage, 'name="supplierId"', { supplierId: supplier._id, purpose: "price", asked: "Price for 4 people, please.", sentOn: plus(-2) });
+    const early = await admin.submit(iPage, 'name="from"', { from: `supplier:${supplier._id}`, supplierBackOn: plus(-3), kind: "quote", title: "Agra and Mathura, 4 nights", note: "x" });
+    check("their file can't have come back before the day they were asked", early.text.includes("The day the supplier's file came back can't be before the day you asked Test Rounds Supplier (test)") && (await versions()).length === 1 && (await requests())[1].status === "open", early.text.slice(0, 240));
+    const priced = await admin.submit(iPage, 'name="from"', { from: `supplier:${supplier._id}`, supplierBackOn: today, supplierFile: pdf("Supplier price.pdf"), kind: "quote", title: "Agra and Mathura, 4 nights", note: "With their price." });
+    const rs = await requests();
+    const vs = await versions();
+    check(
+      "when that supplier was asked here and is still waiting, their file answers that request (no second one is made), and the quote is made from it and goes on to its prices",
+      rs.length === 2 && rs[1].status === "answered" && !rs[1].unasked && rs[1].backOn === today && rs[1].file?.name === "Supplier-price.pdf" && vs.length === 2 && vs[1].kind === "quote" && vs[1].fromRequestId === rs[1]._id && priced.path.endsWith(`/versions/${vs[1]._id}/prices`) && priced.text.includes("Quote v2 is saved. Now set its prices. The supplier's file is kept as their answer under Suppliers.") &&
+        (await history()).includes("Test Rounds Supplier (test) answered with Supplier-price.pdf."),
+      `${priced.path} ${priced.text.slice(0, 200)} | ${JSON.stringify(rs[1] ?? {}).slice(0, 200)}`,
+    );
+    const again = await admin.submit(iPage, 'name="from"', { from: `request:${r._id}`, title: "Agra and Mathura, 5 nights", note: "One more night." });
+    const own = await admin.submit(iPage, 'name="from"', { title: "Agra and Mathura, 5 nights", note: "Our own idea." });
+    const all = await versions();
+    check(
+      "an answer already recorded can still be picked from the list, and a version can still be our own work; neither makes a new supplier record",
+      again.text.includes("Itinerary v3 is saved, not sent yet.") && !again.text.includes("kept as their answer") && all[2].fromRequestId === r._id && own.text.includes("Itinerary v4 is saved, not sent yet.") && !all[3].fromRequestId && (await requests()).length === 2 && own.html.includes(`value="request:${r._id}"`) && own.text.includes("Test Rounds Supplier (test), received"),
+      `${again.text.slice(0, 160)} | ${own.text.slice(0, 160)}`,
+    );
   },
 
   // ------------------------------------------------------------ the website form (/plan-a-trip)
@@ -1359,7 +1484,7 @@ const PHASES = {
     await anon?.arrayBuffer();
     check("a document can't be opened without signing in", anon && anon.status !== 200, anon?.status);
     const notOk = await admin.submit(tPage, 'name="kind"', { kind: "ticket", file: new File(["just some text"], "notes.txt", { type: "text/plain" }) }, "Add document");
-    check("a file that isn't a PDF, Word file or picture is refused", notOk.text.includes("That file can't be used.") && (await trip1()).documents.length === 1, notOk.text.slice(0, 200));
+    check("a file that isn't a PDF, Word file or picture is refused", notOk.text.includes("notes.txt can't be used.") && (await trip1()).documents.length === 1, notOk.text.slice(0, 200));
 
     // ---- a trip's status follows its dates: nothing to press, and no overnight job to wait for
     const count = async () => col("trips").countDocuments({ customerId: c._id });
@@ -1388,7 +1513,8 @@ const PHASES = {
     const editPage = await admin.get(`${gPage}/edit`);
     const details = { destinations: "Goa (past test)", adults: "2", children: "1", notes: "Beach side rooms." };
     const badDates = await admin.submit(`${gPage}/edit`, 'name="destinations"', { ...details, dateFrom: plus(-1), dateTo: plus(-20) }, "Save trip");
-    check("the edit page offers the customer's travellers, and refuses dates the wrong way round", editPage.text.includes("Test Kiran (Son), 9") && badDates.path.startsWith(`${gPage}/edit`) && badDates.text.includes("They come back before they leave.") && (await col("trips").findOne({ _id: goa._id })).dateTo === plus(0), badDates.text.slice(0, 200));
+    // What the refused form says, and that it keeps what was typed, is checked in a real browser (npm run browser-check).
+    check("the edit page offers the customer's travellers, and dates the wrong way round save nothing", editPage.text.includes("Test Kiran (Son), 9") && !badDates.text.includes("Saved.") && (await col("trips").findOne({ _id: goa._id })).dateTo === plus(0) && (await col("trips").findOne({ _id: goa._id })).dateFrom !== plus(-1), badDates.text.slice(0, 200));
     const edited = await admin.submit(`${gPage}/edit`, 'name="destinations"', { ...details, dateFrom: plus(-20), dateTo: plus(-1), travellerIds: kiran.id }, "Save trip");
     const goa2 = await col("trips").findOne({ _id: goa._id });
     check(
@@ -1419,12 +1545,16 @@ const PHASES = {
     const kPage = `/trips/${kerala._id}`;
     const noWhy = await admin.submit(kPage, 'name="reason"', { reason: " " }, "Cancel the trip");
     check("cancelling a trip needs a reason", noWhy.text.includes("Say why the trip was cancelled.") && !(await col("trips").findOne({ _id: kerala._id })).cancelled, noWhy.text.slice(0, 200));
-    const off = await admin.submit(kPage, 'name="reason"', { reason: "Visa refused (test)" }, "Cancel the trip");
+    const kBefore = await admin.get(kPage);
+    const noMoneySaid = await admin.submit(kPage, 'name="reason"', { reason: "Visa refused (test)" }, "Cancel the trip");
+    check("a trip with money recorded can't be cancelled without saying what happened to the money", kBefore.text.includes("What happened to the money?") && noMoneySaid.text.includes("Say what happened to the money: refunded, kept, or part kept.") && !(await col("trips").findOne({ _id: kerala._id })).cancelled, noMoneySaid.text.slice(0, 200));
+    const anBefore = await admin.get(`/analytics?fy=all`);
+    const off = await admin.submit(kPage, 'name="reason"', { reason: "Visa refused (test)", money: "kept" }, "Cancel the trip");
     const kOff = await col("trips").findOne({ _id: kerala._id });
     const cancelledTab = await admin.get("/trips?tab=cancelled");
     check(
-      "a cancelled trip stays on record as Cancelled with the reason and who, keeps its money, and moves to the Cancelled tab",
-      off.text.includes("Trip cancelled.") && kOff.cancelled?.reason === "Visa refused (test)" && kOff.cancelled.byName === "Test Admin" && !!kOff.money && off.text.includes("Cancelled") && off.text.includes("Visa refused (test)") && (await lastLine(kerala._id)) === "Trip cancelled: Visa refused (test)" && cancelledTab.text.includes("Kerala (past test)") && !(await admin.get("/trips?tab=travelled")).text.includes("Kerala (past test)"),
+      "a cancelled trip stays on record as Cancelled with the reason and who, keeps its money when nothing was refunded, and moves to the Cancelled tab",
+      off.text.includes("Trip cancelled. Nothing was refunded, so the trip money stays as it is.") && kOff.cancelled?.reason === "Visa refused (test)" && kOff.cancelled.byName === "Test Admin" && kOff.cancelled.money === "kept" && !kOff.cancelled.moneyBefore && !!kOff.money && off.text.includes("Cancelled") && off.text.includes("Visa refused (test)") && (await lastLine(kerala._id)) === "Trip cancelled: Visa refused (test). Nothing was refunded, so the trip money stays as it is." && cancelledTab.text.includes("Kerala (past test)") && !(await admin.get("/trips?tab=travelled")).text.includes("Kerala (past test)"),
       off.text.slice(0, 300),
     );
 
@@ -1461,13 +1591,56 @@ const PHASES = {
     // ---- Analytics: admins only, adding up the trips that have money
     const an = await admin.get(`/analytics?fy=all`);
     check(
-      "Analytics adds up revenue, supplier cost and profit from trips, splits out trips paid to suppliers directly, flags the trips with revenue 0, says a cancelled trip is counted, and lists by supplier and destination",
+      "Analytics adds up revenue, supplier cost and profit from trips, splits out trips paid to suppliers directly, flags a trip with revenue 0 until it is cancelled (then 0 is a real answer), says a cancelled trip is counted, and lists by supplier and destination",
       an.text.includes("Who the customer paid") && an.text.includes("Paid to the supplier directly") && an.text.includes("$2,150") && an.text.includes("$11,000") && an.text.includes("$2,000 of it paid to suppliers directly") &&
-        an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && an.text.includes("revenue entered as 0") && an.text.includes("Includes 1 cancelled trip, with the money left on it.") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
+        an.text.includes("Analytics") && an.text.includes("$9,000") && an.text.includes("$7,000") && an.text.includes("$2,000") && anBefore.text.includes("1 trip has revenue entered as 0 (not known)") && !an.text.includes("revenue entered as 0") && an.text.includes("Includes 1 cancelled trip, with the money left on it.") && an.text.includes("By supplier") && an.text.includes("Rajasthan (past test)") && an.html.includes('aria-label="Profit each month"'),
       an.text.slice(0, 500),
     );
     const back = await admin.submit(kPage, "Undo the cancellation", {}, "Undo the cancellation");
-    check("a cancellation made by mistake can be undone, and the status goes back to what the dates say", back.text.includes("The trip is going ahead again.") && !(await col("trips").findOne({ _id: kerala._id })).cancelled && back.text.includes("Travelled") && (await lastLine(kerala._id)) === "Cancellation undone: the trip is going ahead.", back.text.slice(0, 200));
+    check("a cancellation made by mistake can be undone, and the status goes back to what the dates say", back.text.includes("The trip is going ahead again.") && !back.text.includes("money is back") && !(await col("trips").findOne({ _id: kerala._id })).cancelled && back.text.includes("Travelled") && (await lastLine(kerala._id)) === "Cancellation undone: the trip is going ahead.", back.text.slice(0, 200));
+
+    // ---- cancelling a trip that has money: refunded, undone, changed by hand, part kept
+    const dPage = `/trips/${d._id}`;
+    const dTrip = () => col("trips").findOne({ _id: d._id });
+    const refunded = await admin.submit(dPage, 'name="reason"', { reason: "Customer pulled out (test)", money: "refunded" }, "Cancel the trip");
+    const dOff = await dTrip();
+    const anOff = await admin.get(`/analytics?fy=all`);
+    check(
+      "cancelling with everything refunded sets the trip money to 0, keeps what it was, and says so on the page and in the history",
+      refunded.text.includes("Trip cancelled. Everything was refunded, so the trip money is now 0.") && dOff.cancelled?.money === "refunded" && [dOff.money.revenue, dOff.money.cost, dOff.money.commission].every((a) => a.amount === 0 && a.aud === 0) && dOff.money.revenue.currency === "INR" && dOff.money.paidTo === "supplier" &&
+        dOff.cancelled.moneyBefore?.revenue.aud === 2000 && dOff.cancelled.moneyBefore.commission.aud === 150 && refunded.text.includes("Everything was refunded, so the trip money is 0.") && refunded.text.includes("Before that the customer had paid INR 100,000") && !refunded.text.includes("shows as not known") &&
+        (await lastLine(d._id)) === "Trip cancelled: Customer pulled out (test). Everything was refunded, so the trip money is now 0.",
+      `${refunded.text.slice(0, 200)} | ${JSON.stringify(dOff.cancelled ?? {}).slice(0, 200)} | ${await lastLine(d._id)}`,
+    );
+    check("Analytics stops counting the refunded money, and does not call that trip's 0 revenue not known", anOff.text.includes("$9,000") && !anOff.text.includes("$11,000") && anOff.text.includes("1 trip has revenue entered as 0 (not known)") && anOff.text.includes("Includes 1 cancelled trip"), anOff.text.slice(0, 400));
+    const dBack = await admin.submit(dPage, "Undo the cancellation", {}, "Undo the cancellation");
+    const dOn = await dTrip();
+    check(
+      "undoing that cancellation puts the trip money back to what it was",
+      refunded.text.includes("The trip money goes back to what it was before the cancellation.") && dBack.text.includes("The trip is going ahead again. The trip money is back to what it was before the cancellation.") && !dOn.cancelled && dOn.money.revenue.aud === 2000 && dOn.money.revenue.amount === 100000 && dOn.money.cost.aud === 2000 && dOn.money.commission.aud === 150 && dOn.money.paidTo === "supplier" &&
+        (await lastLine(d._id)) === "Cancellation undone: the trip is going ahead. The trip money is back to what it was before the cancellation.",
+      `${dBack.text.slice(0, 200)} | ${JSON.stringify(dOn.money ?? {}).slice(0, 200)}`,
+    );
+    const dMoney = { paidTo: "supplier", revenueCurrency: "INR", revenueRate: "50", revenueRateSource: "typed", commissionCurrency: "AUD" };
+    await admin.submit(dPage, 'name="reason"', { reason: "Customer pulled out (test)", money: "refunded" }, "Cancel the trip");
+    await admin.submit(dPage, 'name="revenueAmount"', { ...dMoney, revenueAmount: "10,000", commissionAmount: "0" }, "Save trip money");
+    const byHand = await dTrip();
+    const dBack2 = await admin.submit(dPage, "Undo the cancellation", {}, "Undo the cancellation");
+    check(
+      "money changed by hand after a refund is what stands: undoing the cancellation does not put the old amounts over it",
+      byHand.money.revenue.aud === 200 && !!byHand.cancelled && !byHand.cancelled.moneyBefore && !dBack2.text.includes("money is back") && (await dTrip()).money.revenue.aud === 200 && !(await dTrip()).cancelled,
+      `${JSON.stringify(byHand.cancelled ?? {}).slice(0, 200)} | ${dBack2.text.slice(0, 160)}`,
+    );
+    await admin.submit(dPage, 'name="revenueAmount"', { ...dMoney, revenueAmount: "100,000", commissionAmount: "150" }, "Save trip money");
+    const part = await admin.submit(dPage, 'name="reason"', { reason: "Customer pulled out (test)", money: "change" }, "Cancel the trip");
+    const dPart = await dTrip();
+    check(
+      "cancelling with part kept leaves the money as it is and goes straight to it, with its form open to change",
+      part.path.includes("money=open") && part.text.includes("Trip cancelled. Now change the trip money to what was kept.") && dPart.cancelled?.money === "change" && !dPart.cancelled.moneyBefore && dPart.money.revenue.aud === 2000 && /<section id="money"[\s\S]*?<details[^>]*\bopen\b/.test(part.html) && part.text.includes("Part was kept. The trip money should show what was kept"),
+      `${part.path} ${part.text.slice(0, 200)}`,
+    );
+    await admin.submit(dPage, "Undo the cancellation", {}, "Undo the cancellation");
+    check("after all that the trip is as it was: going ahead, with its money", !(await dTrip()).cancelled && (await dTrip()).money.revenue.aud === 2000 && (await dTrip()).money.commission.aud === 150);
 
     const staff = new Browser("staff");
     if ((await staff.get("/")).path !== "/") await signIn(staff, STAFF, state.pw.staff);
@@ -1644,7 +1817,7 @@ const PHASES = {
 // "all" leaves out y, which needs the app started with a made-up email key.
 const wanted = process.argv[2] === "all" ? Object.keys(PHASES).filter((p) => p !== "y") : [process.argv[2]];
 if (!wanted.every((p) => p in PHASES)) {
-  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y team1 team2 team3 web trips e f g z, or all.");
+  console.error("Say which phase: a b c d i j k l m n o p q r s t u v w x y both team1 team2 team3 web trips e f g z, or all.");
   process.exit(2);
 }
 let failures = 0;

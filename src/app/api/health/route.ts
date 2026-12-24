@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { collections, dbName, getClient } from "@/lib/db";
+import { allOrNothing, collections, dbName, getClient } from "@/lib/db";
 import { storageKind } from "@/lib/files";
 import { r2Misconfigured } from "@/lib/r2";
 
@@ -12,6 +12,17 @@ async function databaseAccess(): Promise<string> {
     return roles.every((r) => r.db === dbName() && ["read", "readWrite"].includes(r.role)) ? `limited to ${dbName()}` : "wider than needed";
   } catch {
     return "unknown";
+  }
+}
+
+/** Whether this database user can save several things as one (used when a trip is started, added, cancelled or undone). Reads only: nothing is changed. */
+async function savesTogether(): Promise<string> {
+  try {
+    const { settings } = await collections();
+    await allOrNothing((session) => settings.findOne({ _id: "settings" }, { projection: { _id: 1 }, session }));
+    return "working";
+  } catch (e) {
+    return `not working (${e instanceof Error ? e.name : "unknown"})`;
   }
 }
 
@@ -31,6 +42,7 @@ export async function GET() {
       databaseNameLooksRight: dbName() === "jucrm",
       setUp: hasUsers > 0 && hasSettings > 0,
       databaseAccess: await databaseAccess(),
+      savesTogether: await savesTogether(),
       sessionSecretSet: (process.env.SESSION_SECRET?.trim().length ?? 0) >= 32,
       email: set("RESEND_API_KEY") && set("EMAIL_FROM") ? "set up" : "off",
       emailFrom: process.env.EMAIL_FROM?.trim() || null,

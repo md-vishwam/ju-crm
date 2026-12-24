@@ -53,6 +53,26 @@ RESEND_API_KEY=re_made_up EMAIL_FROM=test@example.invalid FILES_ON_DISK=1 npx ne
 RESEND_API_KEY=re_made_up npm run test:flow -- y
 ```
 
+### In a real browser
+
+`scripts/browser-check.mjs` drives the built app in Chromium with JavaScript on, at phone size and
+then on a desktop. It checks what the flow test can't see: fields that appear when you choose
+something (the two-part "Add a version" form), forms that keep what you typed when they are refused
+(editing a trip), what the browser itself stops (cancelling a trip with money without saying what
+happened to it), undoing a trip started by mistake, that every page fits a phone, and that the
+browser's console stays clean. It refuses to run against a database with real people in it, and
+what it makes is removed by the flow test's clean-up.
+
+```bash
+npx playwright-core install chromium                         # once on a computer
+npm run build && FILES_ON_DISK=1 npx next start -p 3100       # one terminal, with MONGODB_DB=jucrm_dev
+npm run test:flow -- z && npm run test:flow -- a              # another: start clean, make the test admin
+npm run browser-check
+npm run test:flow -- z                                        # the clean-up
+```
+
+Its screenshots go to `.data/shots` (never committed). Look at them before calling a screen done.
+
 ## What is built so far
 
 | Area | State |
@@ -67,10 +87,10 @@ RESEND_API_KEY=re_made_up npm run test:flow -- y
 | Private files (`src/lib/files.ts`, `src/lib/file-types.ts`) | Done: files go to a private Cloudflare R2 bucket (`src/lib/r2.ts`; settings `R2_BUCKET_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), or to `.data/files` on a computer with no bucket set. Nothing has a public address. The type is judged from the file's first bytes. `/api/health` says where files go (`fileStorage`). |
 | Customers (`/customers`) | Done: made with their first inquiry or their first trip; search by name, phone or email; details; travellers with first and last names and ages; their inquiries and their trips, as two lists. |
 | Inquiries (`/inquiries`) | Done: one form for the inquiry and its customer, with a warning when the phone or email is already on file; list with search and stage filters; stages including Lost with a reason; next follow-up day; notes and a history of every change. The website form is not built yet. |
-| Trips (`/trips`) | Done: a trip starts when an inquiry is won (the "Won: start the trip" button on an inquiry; raising the invoice will do it in stage 2), or is added directly with "+ Add a past or booked trip". Each has a number (JU-2026-001), dates, travellers, supplier and reference, trip money in any currency with its AUD value, documents, tasks, notes, history and the person looking after it. Its status follows its dates (In progress, In transit, Travelled; `src/lib/trip-rules.ts`); Cancelled is recorded by hand and can be undone. Inquiries are New, Open (each with its status), Won or Lost. `npm run db:to-trips` is the one-off that turned old Approved and Travelled inquiries into trips. |
+| Trips (`/trips`) | Done: a trip starts when an inquiry is won (the "Won: start the trip" button on an inquiry; raising the invoice will do it in stage 2), or is added directly with "+ Add a past or booked trip". Each has a number (JU-2026-001), dates, travellers, supplier and reference, trip money in any currency with its AUD value, documents, tasks, notes, history and the person looking after it. Its status follows its dates (In progress, In transit, Travelled; `src/lib/trip-rules.ts`); Cancelled is recorded by hand, asks what happened to the money, and can be undone. A trip started from an inquiry by mistake can be undone while it has no money and no documents. Starting, adding, cancelling and undoing a trip are each saved all together or not at all (`allOrNothing` in `src/lib/db.ts`). Inquiries are New, Open (each with its status), Won or Lost. `npm run db:to-trips` is the one-off that turned old Approved and Travelled inquiries into trips. |
 | Analytics (`/analytics`, admins) | Done: revenue, supplier cost, commission and profit from trips, by financial year or all time, with two monthly charts and tables by who the customer paid, supplier and destination. |
 | Follow-ups (`/`) | Done: overdue, due today, waiting on supplier, waiting on customer, our move with no follow-up day, coming up. |
-| Rounds (on each inquiry) | Done: supplier requests (asked, answered with their file, cancelled) and versions for the customer (the Journeys Unlimited file, sent, accepted or changes asked). Each step is in the history and moves the stage; whose move it is follows what is recorded (`src/lib/rounds.ts`, `src/lib/round-rules.ts`). |
+| Rounds (on each inquiry) | Done: supplier requests (asked, answered with their file, cancelled) and versions for the customer (the Journeys Unlimited file, sent, accepted or changes asked). "Add a version" takes the supplier's file and the customer's file in one go and saves them as two records. Each step is in the history and moves the stage; whose move it is follows what is recorded (`src/lib/rounds.ts`, `src/lib/round-rules.ts`). |
 | Prices on a quote | Done: a quote's currency, markup (from Settings, changeable per quote) and options priced per person, with the supplier's amount, exchange rate and margin for staff (`src/lib/quote-rules.ts`, the prices page under an inquiry's version). Fixed once the quote is sent. |
 | Packages (`/packages`) | Done: the library of ready-made itineraries, with no prices. Typed day by day, one file (PDF, Word or picture, up to 4 MB), or both. Files are private: they are only served to someone signed in. "No longer offered" hides a package from pick lists. |
 | Packages sent | Done: on an inquiry, tick the packages that were sent. It goes in the history, and a New inquiry moves to Packages sent. Pathik sends the package file himself. |

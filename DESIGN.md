@@ -57,6 +57,10 @@ Every page starts with `<PageHeader>` (`src/components/page-header.tsx`). Never 
 - Both pages share the same boxes where they mean the same: `TeamBox` (who looks after it, tasks) and
   `History` (notes and what happened), in `src/components`.
 - A trip's status is never chosen from a list: it follows the dates. Only Cancel is a button.
+- Undoing sits behind a plain link in the Status box that says when you would use it ("Cancelled by
+  mistake?", "Started by mistake?"), with one line on what will happen and an outlined button.
+- A form that can be refused after it is sent keeps what was typed (`useActionState`, as in the trip
+  and inquiry forms), and says nothing was saved.
 
 ## 7. Words
 
@@ -68,4 +72,5 @@ Every page starts with `<PageHeader>` (`src/components/page-header.tsx`). Never 
 
 - It uses `PageHeader`, and its actions follow sections 1 and 2.
 - It fits a phone (390 px wide) with every form open.
-- It is checked in a real browser, not only in code.
+- It is checked in a real browser, not only in code: `npm run browser-check` (see the README), and
+  look at its screenshots. Add a check there for anything that only shows with JavaScript on.

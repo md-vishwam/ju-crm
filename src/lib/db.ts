@@ -1,5 +1,5 @@
 import { attachDatabasePool } from "@vercel/functions";
-import { MongoClient, type Collection, type Db } from "mongodb";
+import { type ClientSession, MongoClient, type Collection, type Db } from "mongodb";
 import type { ActivityDoc, CustomerDoc, InquiryDoc, OutboxDoc, PackageDoc, RateLimitDoc, SettingsDoc, SupplierDoc, SupplierRequestDoc, TaskDoc, TokenDoc, TripDoc, UserDoc, VersionDoc } from "./types";
 
 /**
@@ -23,6 +23,16 @@ export function getClient(): Promise<MongoClient> {
     });
   }
   return globalForMongo._jucrmMongo;
+}
+
+/**
+ * Runs several writes as one: either all of them are saved or none is. Pass `{ session }` to every
+ * read and write inside. The function can run more than once if the database asks for a retry, so
+ * it must make its records afresh each time and do nothing outside the database.
+ */
+export async function allOrNothing<T>(fn: (session: ClientSession) => Promise<T>): Promise<T> {
+  const client = await getClient();
+  return client.withSession((session) => session.withTransaction(() => fn(session)));
 }
 
 export async function getDb(): Promise<Db> {

@@ -149,9 +149,10 @@ export type LostReason = "price" | "booked_elsewhere" | "no_reply" | "changed_pl
 export interface InquiryDoc {
   _id: string;
   inquiryNo: string; // INQ-1001
-  /** Set when it is won: the trip it became, and that trip's number. */
+  /** Set when it is won: the trip it became, that trip's number, and how the inquiry stood just before (to go back to if the trip was started by mistake). */
   tripId?: string;
   tripNo?: string;
+  wonFrom?: { stage: InquiryStage; followUpOn?: string; followUpNote?: string };
   customerId: string;
   source: InquirySource;
   /** Who sent them, for a referral. */
@@ -229,8 +230,12 @@ export interface TripDoc {
   source: InquirySource;
   referredBy?: string;
   notes?: string;
-  /** Present when the trip was called off. */
-  cancelled?: { reason: string; at: Date; by: string; byName: string };
+  /**
+   * Present when the trip was called off. `money` is what was said about the trip money then:
+   * all refunded (set to 0, with what it was kept in `moneyBefore` so an undo puts it back), kept
+   * as it was, or to be changed by hand.
+   */
+  cancelled?: { reason: string; at: Date; by: string; byName: string; money?: CancelMoney; moneyBefore?: TripMoney };
   supplierId?: string;
   /** The supplier's name when it was recorded, so it still reads right if the supplier is renamed. */
   supplierName?: string;
@@ -247,6 +252,8 @@ export interface TripDoc {
   updatedAt: Date;
   updatedBy?: string;
 }
+
+export type CancelMoney = "refunded" | "kept" | "change";
 
 /** In progress: started, not left yet. In transit: travelling. Travelled: back. */
 export type TripStatus = "in_progress" | "in_transit" | "travelled" | "cancelled";
@@ -380,6 +387,11 @@ export interface SupplierRequestDoc {
   /** The day it was sent, YYYY-MM-DD in Sydney. */
   sentOn: string;
   status: "open" | "answered" | "cancelled";
+  /**
+   * True when their file was recorded straight away with a version, without a request made through
+   * JU Customers first: it reads as "sent" and "received", not "asked" and "answered".
+   */
+  unasked?: boolean;
   /** The day their answer came back. */
   backOn?: string;
   /** Their itinerary or quote, as they sent it. */

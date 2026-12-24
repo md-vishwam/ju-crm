@@ -248,17 +248,27 @@ export async function addVersionAction(f: FormData) {
   return run(
     f,
     async (inquiryId) => {
-      const input = VersionInput.parse({ kind: str(f, "kind"), title: str(f, "title"), note: str(f, "note"), fromRequestId: str(f, "fromRequestId") });
-      const version = await addVersion(user, inquiryId, input, uploaded(f.get("file")));
+      // "Who it came from" is one list: nothing, an answer already recorded, or a supplier whose file is in hand now.
+      const from = str(f, "from");
+      const input = VersionInput.parse({
+        kind: str(f, "kind"),
+        title: str(f, "title"),
+        note: str(f, "note"),
+        fromRequestId: from.startsWith("request:") ? from.slice("request:".length) : "",
+        fromSupplierId: from.startsWith("supplier:") ? from.slice("supplier:".length) : "",
+        supplierBackOn: str(f, "supplierBackOn"),
+      });
+      const today = sydneyDay(new Date());
+      const version = await addVersion(user, inquiryId, input, uploaded(f.get("file")), { file: uploaded(f.get("supplierFile")), today });
+      const theirs = input.fromSupplierId ? " The supplier's file is kept as their answer under Suppliers." : "";
       if (version.kind === "quote") {
         pricesPage = `/inquiries/${inquiryId}/versions/${version._id}/prices`;
-        return `${versionName(version)} is saved. Now set its prices.`;
+        return `${versionName(version)} is saved. Now set its prices.${theirs}`;
       }
       // "Save and mark as sent today" does both steps.
-      if (str(f, "then") !== "sent") return `${versionName(version)} is saved, not sent yet.`;
-      const today = sydneyDay(new Date());
+      if (str(f, "then") !== "sent") return `${versionName(version)} is saved, not sent yet.${theirs}`;
       await markVersionSent(user, inquiryId, version._id, today, today);
-      return `${versionName(version)} is saved and marked as sent today.`;
+      return `${versionName(version)} is saved and marked as sent today.${theirs}`;
     },
     "versions",
     () => pricesPage,

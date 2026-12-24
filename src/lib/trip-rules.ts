@@ -2,7 +2,7 @@
  * The fixed lists and date sums behind trips. No database here, so everything can be unit tested.
  */
 import { daysBetween, formatDay } from "./inquiry-rules";
-import type { TripDoc, TripStatus } from "./types";
+import type { CancelMoney, TripDoc, TripMoney, TripStatus } from "./types";
 
 export const TRIP_STATUSES: TripStatus[] = ["in_progress", "in_transit", "travelled", "cancelled"];
 
@@ -39,6 +39,25 @@ export function tripWhen(t: Pick<TripDoc, "dateFrom" | "dateTo" | "cancelled">, 
   if (s === "in_transit") return `Back ${inDays(daysBetween(today, t.dateTo))}`;
   return `Came back ${formatDay(t.dateTo)}`;
 }
+
+/** What can be said about the trip money when a trip is cancelled. */
+export const CANCEL_MONEY: Record<CancelMoney, { label: string; history: string }> = {
+  refunded: { label: "Everything was refunded: set the trip money to 0", history: "Everything was refunded, so the trip money is now 0." },
+  kept: { label: "Nothing was refunded: keep the trip money as it is", history: "Nothing was refunded, so the trip money stays as it is." },
+  change: { label: "Part was kept: I will change the amounts now", history: "Part was kept: the trip money is to be changed." },
+};
+
+/** The same trip money with every amount at 0, in the same currencies. */
+export function zeroMoney(m: TripMoney): Pick<TripMoney, "paidTo" | "revenue" | "cost" | "commission"> {
+  const zero = (a: TripMoney["revenue"]) => ({ ...a, amount: 0, aud: 0 });
+  return { ...(m.paidTo ? { paidTo: m.paidTo } : {}), revenue: zero(m.revenue), cost: zero(m.cost), commission: zero(m.commission) };
+}
+
+/**
+ * A trip started from an inquiry by mistake can be undone only while nothing is recorded on it
+ * that would be lost: no money and no documents.
+ */
+export const canUndoStart = (t: Pick<TripDoc, "inquiryId" | "money" | "documents">) => !!t.inquiryId && !t.money && !(t.documents?.length ?? 0);
 
 export const TRIP_TABS = [
   { key: "in_progress", label: "In progress", statuses: ["in_progress"] as TripStatus[] },

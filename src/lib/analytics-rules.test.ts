@@ -33,6 +33,12 @@ describe("summary", () => {
     expect(s.unknownRevenue).toBe(1);
     expect(marginPct(s.totals)).toBe(19.3);
   });
+  it("a cancelled trip refunded to 0 is counted as cancelled, not as revenue not known", () => {
+    const s = summarise([...trips, { ...trip("2026-09-05", 0, 0, 0, "Travel Dilse", "Kerala"), cancelled: true }], 2026);
+    expect(s.totals).toEqual({ trips: 4, revenue: 15000, cost: 12500, commission: 400, profit: 2900 });
+    expect(s.cancelled).toBe(1);
+    expect(s.unknownRevenue).toBe(1);
+  });
   it("puts each trip in the month it ended", () => {
     const aug = summarise(trips, 2026).months.find((m) => m.key === "2026-08")!;
     expect(aug).toMatchObject({ label: "Aug 26", trips: 2, revenue: 15000, profit: 2300 });

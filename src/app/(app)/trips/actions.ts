@@ -11,7 +11,7 @@ import { addTask, addTripNote, completeTask, handOverTrip, HandoverInput, markNo
 import { addTripDocument, removeTripDocument } from "@/lib/trip-docs";
 import { readTripMoney, saveTripMoney } from "@/lib/trip-money";
 import { DOC_KINDS } from "@/lib/trip-ref-rules";
-import { cancelTrip, restoreTrip, setSupplierRef, TripInput, updateTrip } from "@/lib/trips";
+import { cancelTrip, restoreTrip, setSupplierRef, TripInput, undoStartTrip, updateTrip } from "@/lib/trips";
 import { uploaded } from "@/lib/uploads";
 
 const str = (f: FormData, k: string) => {
@@ -25,48 +25,51 @@ const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Check the form.";
 
 /**
  * Runs one change to a trip and goes back to its page with what happened. `at` is the part of the
- * page to land on; `from` is a page other than the trip's own to return to when something is wrong.
+ * page to land on. `fn` gives the message, or the message with somewhere else to go.
  */
-async function run(f: FormData, fn: (tripId: string) => Promise<string>, at = "", from?: (tripId: string) => string): Promise<never> {
+async function run(f: FormData, fn: (tripId: string) => Promise<string | { note: string; to: string }>, at = ""): Promise<never> {
   const tripId = id(f);
   const hash = at ? `#${at}` : "";
-  let note: string;
+  let done: string | { note: string; to: string };
   try {
-    note = await fn(tripId);
+    done = await fn(tripId);
   } catch (e) {
     const msg = e instanceof CrmError ? e.message : e instanceof z.ZodError ? firstIssue(e) : null;
     if (msg === null) throw e;
-    redirect(`${from?.(tripId) ?? `/trips/${tripId}`}?error=${encodeURIComponent(msg)}${from ? "" : hash}`);
+    redirect(`/trips/${tripId}?error=${encodeURIComponent(msg)}${hash}`);
   }
   revalidatePath("/trips");
-  redirect(`/trips/${tripId}?note=${encodeURIComponent(note)}${hash}`);
+  if (typeof done === "string") redirect(`/trips/${tripId}?note=${encodeURIComponent(done)}${hash}`);
+  const [path, anchor] = done.to.split("#");
+  redirect(`${path}${path.includes("?") ? "&" : "?"}note=${encodeURIComponent(done.note)}${anchor ? `#${anchor}` : ""}`);
 }
 
-/** The trip's details: where, when, who is going. */
-export async function saveTripAction(f: FormData) {
+export interface TripEditState {
+  n: number;
+  error?: string;
+  /** What was typed, given back when the form is refused. `travellerIds` holds the ticked travellers, comma-separated. */
+  values?: Record<string, string>;
+}
+
+const EDIT_FIELDS = ["destinations", "dateFrom", "dateTo", "tripType", "departureCity", "adults", "children", "source", "referredBy", "notes"] as const;
+
+/** The trip's details: where, when, who is going. When something is wrong, what was typed is kept. */
+export async function saveTripAction(prev: TripEditState, f: FormData): Promise<TripEditState> {
   const user = await requireUser();
-  return run(
-    f,
-    async (tripId) => {
-      const input = TripInput.parse({
-        destinations: str(f, "destinations"),
-        dateFrom: str(f, "dateFrom"),
-        dateTo: str(f, "dateTo"),
-        tripType: str(f, "tripType"),
-        departureCity: str(f, "departureCity"),
-        adults: str(f, "adults"),
-        children: str(f, "children"),
-        travellerIds: f.getAll("travellerIds").filter((v): v is string => typeof v === "string"),
-        source: str(f, "source"),
-        referredBy: str(f, "referredBy"),
-        notes: str(f, "notes"),
-      });
-      await updateTrip(user, tripId, input);
-      return "Saved.";
-    },
-    "",
-    (tripId) => `/trips/${tripId}/edit`,
-  );
+  const tripId = id(f);
+  const travellerIds = f.getAll("travellerIds").filter((v): v is string => typeof v === "string");
+  const values: Record<string, string> = { ...Object.fromEntries(EDIT_FIELDS.map((k) => [k, str(f, k)])), travellerIds: travellerIds.join(",") };
+  const back = (error: string): TripEditState => ({ n: prev.n + 1, error, values });
+  const input = TripInput.safeParse({ ...values, travellerIds });
+  if (!input.success) return back(firstIssue(input.error));
+  try {
+    await updateTrip(user, tripId, input.data);
+  } catch (e) {
+    if (e instanceof CrmError) return back(e.message);
+    throw e;
+  }
+  revalidatePath("/trips");
+  redirect(`/trips/${tripId}?note=${encodeURIComponent("Saved.")}`);
 }
 
 /** A trip's revenue, supplier cost and commission, and the supplier used. */
@@ -108,19 +111,35 @@ export async function supplierRefAction(f: FormData) {
   }, "documents");
 }
 
+/** Cancels a trip. With money recorded, the form also says what happened to it. */
 export async function cancelTripAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (tripId) => {
-    await cancelTrip(user, tripId, str(f, "reason"));
-    return "Trip cancelled. Change the trip money to what was kept or refunded.";
+    const money = z.enum(["refunded", "kept", "change"]).optional().catch(undefined).parse(str(f, "money") || undefined);
+    const done = await cancelTrip(user, tripId, str(f, "reason"), money);
+    if (done.money === "refunded") return "Trip cancelled. Everything was refunded, so the trip money is now 0.";
+    if (done.money === "kept") return "Trip cancelled. Nothing was refunded, so the trip money stays as it is.";
+    // Part was kept: straight to the money, with its form open.
+    if (done.money === "change") return { note: "Trip cancelled. Now change the trip money to what was kept.", to: `/trips/${tripId}?money=open#money` };
+    return "Trip cancelled.";
   }, "status");
 }
 
 export async function restoreTripAction(f: FormData) {
   const user = await requireUser();
   return run(f, async (tripId) => {
-    await restoreTrip(user, tripId);
-    return "The trip is going ahead again.";
+    const done = await restoreTrip(user, tripId);
+    return `The trip is going ahead again.${done.moneyBack ? " The trip money is back to what it was before the cancellation." : ""}`;
+  }, "status");
+}
+
+/** A trip started from an inquiry by mistake: the trip goes and the inquiry is open again as it was. */
+export async function undoStartTripAction(f: FormData) {
+  const user = await requireUser();
+  return run(f, async (tripId) => {
+    const done = await undoStartTrip(user, tripId);
+    revalidatePath("/inquiries");
+    return { note: `Trip ${done.tripNo} is undone. ${done.inquiryNo} is open again (${done.back}), with the trip's notes and tasks.`, to: `/inquiries/${done.inquiryId}` };
   }, "status");
 }
 
