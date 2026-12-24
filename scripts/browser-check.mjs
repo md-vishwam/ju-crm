@@ -139,7 +139,8 @@ try {
   // ---- Add an itinerary or quote: one form, one file each time, and the fields follow what it is
   const emailOff = (await (await fetch(`${BASE}/api/health`)).json()).email === "off";
   await page.locator("summary", { hasText: "Add an itinerary or quote" }).click();
-  const add = page.locator("form", { has: page.locator('select[name="kind"]') });
+  // Only the form on show: the page before this one (the new-inquiry form, which also has a "kind") is kept hidden in the document.
+  const add = page.locator("#versions form:visible", { has: page.locator('select[name="kind"]') });
   const has = (sel) => add.locator(sel).count();
   const kinds = (await add.locator('select[name="kind"] option').allTextContents()).join(" | ");
   const ours = [await add.locator('select[name="kind"]').inputValue(), await has('select[name="fromRequestId"]'), await has('input[name="send"]'), await has('select[name="supplierId"]'), await has('input[name="ref"]')].join();
