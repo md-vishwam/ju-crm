@@ -73,12 +73,17 @@ export function SupplierRequests({ inquiryId, open, stage, today, filesEnabled, 
                 <span className="text-muted">
                   {r.unasked ? `sent ${r.purpose === "price" ? "a quote" : "an itinerary"}` : `asked for ${r.purpose === "price" ? "a price" : "an itinerary"}`}
                 </span>
-                <span className={`pill ${REQUEST_STATUS[r.status].className}`}>{REQUEST_STATUS[r.status].label}</span>
+                <span className={`pill ${REQUEST_STATUS[r.status].className}`}>{r.unasked ? "Received" : REQUEST_STATUS[r.status].label}</span>
               </div>
               <p className="text-xs text-muted">{requestLine(r, today)}</p>
               {(r.title || r.ref) && <p className="text-sm">{[r.title, r.ref ? `Their reference: ${r.ref}` : ""].filter(Boolean).join(" · ")}</p>}
               {r.asked && <p className="whitespace-pre-line text-sm">You asked: {r.asked}</p>}
-              {r.answerNote && <p className="whitespace-pre-line text-sm">Came back: {r.answerNote}</p>}
+              {r.answerNote && (
+                <p className="whitespace-pre-line text-sm">
+                  {r.unasked ? "What is in it: " : "Came back: "}
+                  {r.answerNote}
+                </p>
+              )}
               {r.file && <FileLinks href={`/inquiries/${inquiryId}/requests/${r._id}/file`} file={r.file} />}
               {r.status === "open" && (
                 <details className="mt-1">
@@ -411,7 +416,7 @@ export function CustomerVersions({
           suppliers={suppliers.map((s) => ({ id: s._id, name: s.name }))}
           recorded={answered.map((r) => ({ id: r._id, label: `${supplierFileName(r)}${r.title ? `: ${r.title}` : ""}, received ${r.backOn ? formatDay(r.backOn) : ""}` }))}
           start={start}
-          customer={{ email: emailOn ? customer.email : undefined, whatsapp: canWhatsApp }}
+          customer={{ email: customer.email, emailOn, whatsapp: canWhatsApp }}
         />
       )}
     </section>

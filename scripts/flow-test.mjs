@@ -1303,7 +1303,7 @@ const PHASES = {
     );
     check(
       "the page and the history say what happened, and keeping a supplier's file makes a New inquiry Open",
-      got.text.includes("Test Rounds Supplier (test)'s itinerary RS 4471 is saved under Suppliers.") && got.text.includes("sent an itinerary") && got.text.includes("not asked for here") && got.text.includes("Agra 4 nights, their plan · Their reference: RS 4471") && (await inq()).stage === "in_discussion" &&
+      got.text.includes("Test Rounds Supplier (test)'s itinerary RS 4471 is saved under Suppliers.") && got.text.includes("sent an itinerary") && got.text.includes("not asked for here") && got.text.includes("Agra 4 nights, their plan · Their reference: RS 4471") && got.text.includes("What is in it: Two hotel options.") && got.text.includes("Received") && (await inq()).stage === "in_discussion" &&
         (await history()).includes("Test Rounds Supplier (test) sent an itinerary: Agra 4 nights, their plan (Supplier-itinerary.pdf), their reference RS 4471. Two hotel options.") && (await history()).at(-1) === "Stage: New → In discussion.",
       `${got.text.slice(0, 200)} | ${(await history()).join(" | ")}`,
     );

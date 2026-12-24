@@ -32,8 +32,8 @@ export function AddFileForm({ inquiryId, today, filesEnabled, accept, suppliers,
   /** Suppliers' files already saved on this inquiry, to say which one ours was made from. */
   recorded: { id: string; label: string }[];
   start: AddFileStart;
-  /** Where the customer's link can go: their email (when the site can send email) and whether WhatsApp can be opened for them. */
-  customer: { email?: string; whatsapp: boolean };
+  /** Where the customer's link can go: their email, whether the site can send email, and whether WhatsApp can be opened for them. */
+  customer: { email?: string; emailOn: boolean; whatsapp: boolean };
 }) {
   const [state, action, pending] = useActionState(addFileAction, { n: 0 } as AddFileState);
   const v = (k: string, d = "") => state.values?.[k] ?? d;
@@ -43,7 +43,7 @@ export function AddFileForm({ inquiryId, today, filesEnabled, accept, suppliers,
   const [isOpen, setOpen] = useState(start.open);
   const theirs = isSupplierKind(kind);
   const ways: { via: SendVia; text: string; off?: string }[] = [
-    { via: "email", text: customer.email ? `Email it to ${customer.email}` : "Email it", off: customer.email ? undefined : "No email address on file for this customer, or email is not set up here." },
+    { via: "email", text: customer.emailOn && customer.email ? `Email it to ${customer.email}` : "Email it", off: !customer.emailOn ? "Email is not set up on this site yet." : customer.email ? undefined : "No email address on file for this customer." },
     { via: "whatsapp", text: "WhatsApp: open it with the message ready, and I press send", off: customer.whatsapp ? undefined : "No mobile number with a country code on file for this customer." },
     { via: "link", text: "I will copy the link and send it myself" },
   ];

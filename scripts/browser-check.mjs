@@ -191,7 +191,7 @@ try {
   check(
     "ticking send shows the three ways (email, WhatsApp, copy the link), greys out one that can't be used, and the browser will not send the form until one is chosen",
     waysBefore === 0 && (await has('input[name="via"]')) === 3 && (await add.locator('input[name="via"][value="email"]').isDisabled()) === emailOff && (await add.locator('input[name="via"][value="whatsapp"]').isEnabled()) && (await add.locator('input[name="via"][value="link"]').evaluate((el) => el.validity.valueMissing)) &&
-      (await col("versions").countDocuments({ inquiryId: iId })) === 0 && t.includes("I will copy the link and send it myself") && (await fits()),
+      (await col("versions").countDocuments({ inquiryId: iId })) === 0 && t.includes("I will copy the link and send it myself") && (!emailOff || t.includes("Email is not set up on this site yet.")) && (await fits()),
     t.slice(t.indexOf("Send this to the customer now"), t.indexOf("Send this to the customer now") + 500),
   );
   await shot("04-phone-add-our-itinerary");
